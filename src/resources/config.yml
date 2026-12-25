@@ -119,8 +119,8 @@ party-raid:
 # Raider Death Crates (dead players' gear spawns in a searchable chest instead of exploding on the floor!)
 death-crate:
   enabled: true
-  # Auto-despawn timer in seconds (1800 = 30 minutes; also removes immediately when emptied!)
-  despawn-seconds: 1800
+  # Auto-despawn timer in seconds (3600 = 1 hour; also removes immediately when emptied!)
+  despawn-seconds: 3600
   # Prevent the dead player from re-entering and looting/breaking their own body (teammates & killers still can!)
   block-self-loot: true
 

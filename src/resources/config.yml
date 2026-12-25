@@ -3,7 +3,8 @@
 # Edit any values below and run /extract reload to apply live.
 # =====================================================================
 
-# Target Multiverse world name for the Extraction Mining World
+# Default / portal-entry Multiverse world name (if today's theme uses Nether/End,
+# stepping through the Lobby portal into mining_world automatically redirects there!)
 world: "mining_world"
 
 # Where players are sent when they successfully extract (or get evacuated on reset)
@@ -16,7 +17,7 @@ world-border-radius: 750
 # Full PvPvE (true = players can fight & loot each other; false = PvE only)
 pvp-enabled: true
 
-# Disable Item Insurance / keepInventory inside mining_world (true = true Tarkov stakes!)
+# Disable Item Insurance / keepInventory inside the active extraction world (true = true Tarkov stakes!)
 disable-keep-inventory: true
 
 # Raid deadline (seconds) — you can extract anytime, but if time runs out you go MIA and lose everything! (900 = 15 minutes)
@@ -29,10 +30,10 @@ extract-channel-seconds: 10
 extraction-zones:
   count: 4
   radius: 5.5
-  min-distance-from-center: 200
-  max-distance-from-center: 650
+  min-distance-from-center: 180
+  max-distance-from-center: 600
 
-# Commands blocked while inside the Extraction Mining World (lowercase, without leading /)
+# Commands blocked while inside any Extraction World (lowercase, without leading /)
 blocked-commands:
   - home
   - homes
@@ -64,41 +65,45 @@ auto-reset:
   enabled: true
   time: "03:00"
   warning-minutes: [10, 5, 1]
-  # Console command executed to regenerate the world with a fresh random seed
-  regen-command: "mv regen mining_world --seed"
+  # Console command template (%world% is replaced with the active theme's world)
+  regen-command: "mv regen %world% --seed"
 
-# Hostile threat spawner (periodically spawns big threats near players in mining_world)
+# Hostile threat spawner (periodically spawns big threats near players)
 hostile-spawner:
   enabled: true
-  interval-seconds: 45
-  spawn-chance-per-player: 0.65
+  interval-seconds: 40
+  spawn-chance-per-player: 0.70
   min-distance: 18
   max-distance: 34
   max-nearby-hostiles: 14
   # Extra spawn boost when a player is actively channeling an extraction!
-  extraction-ambush-chance: 0.55
+  extraction-ambush-chance: 0.60
 
 # Bonus ore drop multiplier (applies to natural ores broken without Silk Touch)
 ore-bonus:
   enabled: true
   base-multiplier: 2.0
-  # Rare bonus drop chance per diamond/emerald/debris ore mined (0.08 = 8%)
-  rare-drop-chance: 0.08
+  # Rare bonus drop chance per Diamond / Emerald / Ancient Debris / Nether Quartz / End Obsidian mined
+  rare-drop-chance: 0.10
   rare-drops:
     - "ANCIENT_DEBRIS:1"
     - "DIAMOND:2"
     - "EMERALD:2"
-    - "GOLD_INGOT:3"
+    - "GOLD_INGOT:4"
     - "EXPERIENCE_BOTTLE:4"
 
 # =====================================================================
-# Rotating Reset Themes — a new theme is chosen on every reset!
-# You can add, remove, or edit themes freely and run /extract reload.
+# Rotating Reset Themes — a new theme (and dimension/weather!) rotates every 24h!
+# time: -1 (normal day/night), 13000 (dusk), 18000 (midnight)
+# weather: normal | clear | rain | thunder
 # =====================================================================
 themes:
   infernal_rift:
-    name: "&c&lInfernal Rift"
-    description: "Ghasts, Blazes & Wither Skeletons stalk the mines — 2.5x Diamond & Gold!"
+    name: "&c&lInfernal Rift (Nether)"
+    world: "mining_world_nether"
+    time: 18000
+    weather: "clear"
+    description: "Nether extraction! Ghasts, Blazes, Wither Skeletons & Brutes — 2.5x Ores & Debris!"
     health-multiplier: 1.5
     damage-multiplier: 1.4
     ore-multiplier: 2.5
@@ -108,21 +113,12 @@ themes:
       - WITHER_SKELETON
       - PIGLIN_BRUTE
       - MAGMA_CUBE
-  ravager_siege:
-    name: "&4&lRavager Siege"
-    description: "Ravagers & Illager raid squads patrol the surface and caves — 2.2x Ores!"
-    health-multiplier: 1.6
-    damage-multiplier: 1.5
-    ore-multiplier: 2.2
-    mobs:
-      - RAVAGER
-      - VINDICATOR
-      - EVOKER
-      - PILLAGER
-      - WITCH
   deep_dark_hunt:
-    name: "&5&lDeep Dark Hunt"
-    description: "Shriekers, Cave Spiders, Charged Creepers & Wardens — 3.0x Ores!"
+    name: "&5&lDeep Dark Hunt (Midnight)"
+    world: "mining_world"
+    time: 18000
+    weather: "clear"
+    description: "Perpetual midnight! Wardens, Cave Spiders, Creepers & Endermen — 3.0x Ores!"
     health-multiplier: 1.8
     damage-multiplier: 1.6
     ore-multiplier: 3.0
@@ -134,7 +130,10 @@ themes:
       - PHANTOM
   storm_of_skies:
     name: "&b&lBreeze & Phantom Storm"
-    description: "Ghasts, Breezes, Phantoms & Strays rain from above — 2.2x Ores!"
+    world: "mining_world"
+    time: 18000
+    weather: "thunder"
+    description: "Endless midnight thunderstorm! Ghasts, Breezes, Phantoms & Strays — 2.2x Ores!"
     health-multiplier: 1.4
     damage-multiplier: 1.4
     ore-multiplier: 2.2
@@ -144,3 +143,33 @@ themes:
       - PHANTOM
       - STRAY
       - SKELETON
+  ravager_siege:
+    name: "&4&lRavager Siege (Blood Dusk)"
+    world: "mining_world"
+    time: 13000
+    weather: "rain"
+    description: "Stormy dusk raid! Ravagers, Vindicators, Evokers & Pillagers — 2.2x Ores!"
+    health-multiplier: 1.6
+    damage-multiplier: 1.5
+    ore-multiplier: 2.2
+    mobs:
+      - RAVAGER
+      - VINDICATOR
+      - EVOKER
+      - PILLAGER
+      - WITCH
+  void_breach:
+    name: "&d&lVoid Breach (The End)"
+    world: "mining_world_the_end"
+    time: 18000
+    weather: "clear"
+    description: "The End extraction! Shulkers, Endermen, Phantoms & Ghasts — 3.0x Bonus Loot!"
+    health-multiplier: 1.6
+    damage-multiplier: 1.5
+    ore-multiplier: 3.0
+    mobs:
+      - SHULKER
+      - ENDERMAN
+      - PHANTOM
+      - GHAST
+      - BREEZE

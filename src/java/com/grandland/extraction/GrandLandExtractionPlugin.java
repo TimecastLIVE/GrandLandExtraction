@@ -246,6 +246,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 Theme t = new Theme();
                 t.id = id;
                 t.displayName = c.getString("name", "&c" + id);
+                t.worldName = c.getString("world", worldName).trim();
+                t.fixedTime = c.getLong("time", -1L);
+                t.weather = c.getString("weather", "normal").trim().toLowerCase(Locale.ROOT);
                 t.description = c.getString("description", "Hostile extraction zone.");
                 t.healthMultiplier = Math.max(1.0, c.getDouble("health-multiplier", 1.5));
                 t.damageMultiplier = Math.max(1.0, c.getDouble("damage-multiplier", 1.4));
@@ -273,6 +276,27 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         WorldBorder border = w.getWorldBorder();
         border.setCenter(0.0, 0.0);
         border.setSize(worldBorderRadius * 2.0);
+
+        Theme t = getActiveTheme();
+        if (t != null && w.getEnvironment() == World.Environment.NORMAL) {
+            if (t.fixedTime >= 0L) {
+                w.setTime(t.fixedTime);
+            }
+            if (t.weather.equals("thunder")) {
+                w.setStorm(true);
+                w.setThundering(true);
+                w.setWeatherDuration(120000);
+                w.setThunderDuration(120000);
+            } else if (t.weather.equals("rain")) {
+                w.setStorm(true);
+                w.setThundering(false);
+                w.setWeatherDuration(120000);
+            } else if (t.weather.equals("clear")) {
+                w.setStorm(false);
+                w.setThundering(false);
+                w.setWeatherDuration(120000);
+            }
+        }
     }
 
     // -------------------- Main 1-Second Loop --------------------
@@ -281,8 +305,24 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         World w = getMiningWorld();
         if (w == null) return;
 
-        // 1. Auto-reset schedule check
+        // 1. Auto-reset schedule check & maintain locked theme time/weather
         checkAutoReset();
+        Theme activeT = getActiveTheme();
+        if (activeT != null && w.getEnvironment() == World.Environment.NORMAL) {
+            if (activeT.fixedTime >= 0L && Math.abs(w.getTime() - activeT.fixedTime) > 100L) {
+                w.setTime(activeT.fixedTime);
+            }
+            if (activeT.weather.equals("thunder") && (!w.hasStorm() || !w.isThundering())) {
+                w.setStorm(true);
+                w.setThundering(true);
+                w.setWeatherDuration(120000);
+                w.setThunderDuration(120000);
+            } else if (activeT.weather.equals("rain") && !w.hasStorm()) {
+                w.setStorm(true);
+                w.setThundering(false);
+                w.setWeatherDuration(120000);
+            }
+        }
 
         // 2. Render extraction zone beacon particles for nearby players
         List<Player> players = w.getPlayers();
@@ -391,9 +431,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     }
 
     private void spawnZoneParticles(World w, Zone z) {
-        int baseY = w.getHighestBlockYAt((int) z.x, (int) z.z) + 1;
+        int baseY = findSafeZoneY(w, (int) z.x, (int) z.z);
         // Glowing vertical beacon beam
-        for (int dy = 0; dy <= 28; dy += 2) {
+        for (int dy = 0; dy <= 24; dy += 2) {
             w.spawnParticle(Particle.END_ROD, z.x, baseY + dy, z.z, 2, 0.25, 0.2, 0.25, 0.01);
         }
         // Ground perimeter ring
@@ -402,9 +442,26 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             double angle = (2.0 * Math.PI * i) / points;
             double px = z.x + Math.cos(angle) * zoneRadius;
             double pz = z.z + Math.sin(angle) * zoneRadius;
-            int py = w.getHighestBlockYAt((int) Math.floor(px), (int) Math.floor(pz)) + 1;
+            int py = w.getEnvironment() == World.Environment.NETHER
+                ? baseY
+                : (w.getHighestBlockYAt((int) Math.floor(px), (int) Math.floor(pz)) + 1);
             w.spawnParticle(Particle.FLAME, px, py + 0.2, pz, 1, 0, 0, 0, 0);
         }
+    }
+
+    private int findSafeZoneY(World w, int x, int z) {
+        if (w.getEnvironment() == World.Environment.NETHER) {
+            for (int y = 95; y >= 32; y--) {
+                if (w.getBlockAt(x, y, z).getType() == Material.AIR
+                    && w.getBlockAt(x, y + 1, z).getType() == Material.AIR
+                    && w.getBlockAt(x, y - 1, z).getType().isSolid()
+                    && w.getBlockAt(x, y - 1, z).getType() != Material.LAVA) {
+                    return y;
+                }
+            }
+            return 64;
+        }
+        return w.getHighestBlockYAt(x, z) + 1;
     }
 
     private void triggerMiaTimeout(Player p) {
@@ -434,7 +491,17 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     @EventHandler(priority = EventPriority.MONITOR)
     public void onWorldChange(PlayerChangedWorldEvent event) {
         Player p = event.getPlayer();
-        boolean nowIn = isMiningWorld(p.getWorld());
+        World current = p.getWorld();
+        World activeWorld = getMiningWorld();
+
+        // If player stepped through the Lobby Portal into base mining_world, redirect to today's active dimension (e.g. Nether/End)
+        if (activeWorld != null && current.getName().equalsIgnoreCase(worldName)
+            && !current.getName().equalsIgnoreCase(activeWorld.getName())) {
+            Bukkit.getScheduler().runTask(this, () -> p.teleport(findSafeRandomEntry(activeWorld)));
+            return;
+        }
+
+        boolean nowIn = isMiningWorld(current);
         boolean wasIn = isMiningWorld(event.getFrom());
 
         if (nowIn && !wasIn) {
@@ -708,7 +775,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             + getActiveThemeName() + "&6!"));
 
         if (regenCommand != null && !regenCommand.isEmpty()) {
-            Bukkit.dispatchCommand(Bukkit.getConsoleSender(), regenCommand);
+            String targetWorld = getActiveWorldName();
+            String cmd = regenCommand.replace("%world%", targetWorld);
+            Bukkit.dispatchCommand(Bukkit.getConsoleSender(), cmd);
             // Multiverse-Core requires confirmation in some versions
             Bukkit.getScheduler().runTaskLater(this, () ->
                 Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "mv confirm"), 20L);
@@ -826,15 +895,31 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     }
 
     private Location findSafeRandomEntry(World w) {
-        int maxR = Math.max(60, (int) (worldBorderRadius * 0.6));
-        for (int attempt = 0; attempt < 20; attempt++) {
+        int maxR = w.getEnvironment() == World.Environment.THE_END
+            ? 90
+            : Math.max(60, (int) (worldBorderRadius * 0.55));
+        for (int attempt = 0; attempt < 40; attempt++) {
             int x = rng.nextInt(maxR * 2) - maxR;
             int z = rng.nextInt(maxR * 2) - maxR;
-            int y = w.getHighestBlockYAt(x, z);
-            Block ground = w.getBlockAt(x, y, z);
-            Material gm = ground.getType();
-            if (gm.isSolid() && gm != Material.LAVA && gm != Material.MAGMA_BLOCK && gm != Material.CACTUS) {
-                return new Location(w, x + 0.5, y + 1.0, z + 0.5);
+            if (w.getEnvironment() == World.Environment.NETHER) {
+                for (int y = 95; y >= 34; y--) {
+                    Block feet = w.getBlockAt(x, y, z);
+                    Block head = w.getBlockAt(x, y + 1, z);
+                    Block ground = w.getBlockAt(x, y - 1, z);
+                    Material gm = ground.getType();
+                    if (feet.getType() == Material.AIR && head.getType() == Material.AIR
+                        && gm.isSolid() && gm != Material.LAVA && gm != Material.MAGMA_BLOCK && gm != Material.FIRE) {
+                        return new Location(w, x + 0.5, y, z + 0.5);
+                    }
+                }
+            } else {
+                int y = w.getHighestBlockYAt(x, z);
+                if (y < 10 && w.getEnvironment() == World.Environment.THE_END) continue;
+                Block ground = w.getBlockAt(x, y, z);
+                Material gm = ground.getType();
+                if (gm.isSolid() && gm != Material.LAVA && gm != Material.MAGMA_BLOCK && gm != Material.CACTUS) {
+                    return new Location(w, x + 0.5, y + 1.0, z + 0.5);
+                }
             }
         }
         return w.getSpawnLocation();
@@ -846,12 +931,26 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         return exitW.getSpawnLocation();
     }
 
+    private String getActiveWorldName() {
+        Theme t = getActiveTheme();
+        if (t != null && t.worldName != null && !t.worldName.isEmpty() && Bukkit.getWorld(t.worldName) != null) {
+            return t.worldName;
+        }
+        return worldName;
+    }
+
     private World getMiningWorld() {
-        return Bukkit.getWorld(worldName);
+        return Bukkit.getWorld(getActiveWorldName());
     }
 
     private boolean isMiningWorld(World w) {
-        return w != null && w.getName().equalsIgnoreCase(worldName);
+        if (w == null) return false;
+        String wn = w.getName();
+        if (wn.equalsIgnoreCase(worldName) || wn.equalsIgnoreCase(getActiveWorldName())) return true;
+        for (Theme t : themes.values()) {
+            if (t.worldName != null && wn.equalsIgnoreCase(t.worldName)) return true;
+        }
+        return false;
     }
 
     private Theme getActiveTheme() {
@@ -1204,6 +1303,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private static final class Theme {
         String id;
         String displayName;
+        String worldName;
+        long fixedTime;
+        String weather;
         String description;
         double healthMultiplier;
         double damageMultiplier;

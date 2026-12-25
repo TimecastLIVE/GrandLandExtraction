@@ -37,6 +37,7 @@ import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerPortalEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -83,6 +84,8 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
 
     private final Random rng = new Random();
     private File stateFile;
+    private File snapshotsFile;
+    private final Map<UUID, TestSnapshot> testSnapshots = new HashMap<>();
 
     // Config
     private String worldName;
@@ -133,8 +136,10 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     public void onEnable() {
         saveDefaultConfig();
         this.stateFile = new File(getDataFolder(), "state.yml");
+        this.snapshotsFile = new File(getDataFolder(), "test-snapshots.yml");
         loadSettings();
         loadState();
+        loadTestSnapshots();
 
         getServer().getPluginManager().registerEvents(this, this);
         if (getCommand("extract") != null) {
@@ -436,6 +441,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             startRaidSession(p, true);
         } else if (!nowIn && wasIn) {
             endRaidSession(p);
+            if (testSnapshots.containsKey(p.getUniqueId())) {
+                restoreTestSnapshot(p, false);
+            }
         }
     }
 
@@ -444,6 +452,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         Player p = event.getPlayer();
         if (isMiningWorld(p.getWorld())) {
             startRaidSession(p, false);
+        } else if (testSnapshots.containsKey(p.getUniqueId())) {
+            // Safely restore any test snapshot if player disconnected/restarted outside mining_world
+            Bukkit.getScheduler().runTaskLater(this, () -> restoreTestSnapshot(p, false), 5L);
         }
     }
 
@@ -460,6 +471,17 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         Player p = event.getEntity();
         if (!isMiningWorld(p.getWorld())) return;
 
+        if (testSnapshots.containsKey(p.getUniqueId())) {
+            // Test raid: never drop test diamond gear into the economy; real items restore on respawn!
+            event.getDrops().clear();
+            event.setDroppedExp(0);
+            event.setKeepInventory(false);
+            event.setKeepLevel(false);
+            endRaidSession(p);
+            p.sendMessage(color("&8[&6Extraction Test&8] &eTest raid ended on death — your real inventory will restore on respawn!"));
+            return;
+        }
+
         if (disableKeepInventory) {
             // Override ItemInsurance / keepInventory inside the Extraction Mining World!
             event.setKeepInventory(false);
@@ -467,6 +489,14 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         }
         endRaidSession(p);
         p.sendMessage(color("&8[&6Extraction&8] &c&lMIA! &7You died inside the Extraction Mining World and dropped your loot."));
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onPlayerRespawn(PlayerRespawnEvent event) {
+        Player p = event.getPlayer();
+        if (testSnapshots.containsKey(p.getUniqueId())) {
+            Bukkit.getScheduler().runTaskLater(this, () -> restoreTestSnapshot(p, false), 2L);
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -859,6 +889,30 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             return true;
         }
 
+        if (sub.equals("test")) {
+            if (!(sender instanceof Player p)) {
+                sender.sendMessage("Players only.");
+                return true;
+            }
+            if (!p.hasPermission("grandlandextraction.admin")) {
+                p.sendMessage(color("&cNo permission."));
+                return true;
+            }
+            if (testSnapshots.containsKey(p.getUniqueId())) {
+                // End active test raid early & restore original items + location
+                endRaidSession(p);
+                restoreTestSnapshot(p, true);
+                return true;
+            }
+            World w = getMiningWorld();
+            if (w == null) {
+                p.sendMessage(color("&cExtraction world '" + worldName + "' is not loaded."));
+                return true;
+            }
+            startAdminTestRaid(p, w);
+            return true;
+        }
+
         if (sub.equals("enter")) {
             if (!(sender instanceof Player p)) {
                 sender.sendMessage("Players only.");
@@ -934,6 +988,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         sender.sendMessage(color("&7• &e/extract theme &7— View active hostile mobs & ore multipliers"));
         sender.sendMessage(color("&7• &e/extract status &7— Check your remaining raid time & nearest extract"));
         if (sender.hasPermission("grandlandextraction.admin")) {
+            sender.sendMessage(color("&7• &c/extract test &7— Safe admin test raid (saves real items, gives diamond kit, restores on exit/death)"));
             sender.sendMessage(color("&7• &c/extract reset &7— Evacuate, regen world & rotate theme | &c/extract reload"));
         }
         sender.sendMessage(color("&8&m-----------------------------------------------------"));
@@ -945,6 +1000,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         if (args.length == 1) {
             List<String> opts = new ArrayList<>(Arrays.asList("enter", "zones", "theme", "status"));
             if (sender.hasPermission("grandlandextraction.admin")) {
+                opts.add("test");
                 opts.add("reset");
                 opts.add("reload");
             }
@@ -953,6 +1009,124 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             return opts;
         }
         return Collections.emptyList();
+    }
+
+    // -------------------- Admin Safe Test Raid Snapshots --------------------
+
+    private void startAdminTestRaid(Player p, World miningWorld) {
+        TestSnapshot snap = new TestSnapshot();
+        snap.contents = p.getInventory().getContents().clone();
+        snap.armor = p.getInventory().getArmorContents().clone();
+        snap.offhand = p.getInventory().getItemInOffHand() != null ? p.getInventory().getItemInOffHand().clone() : null;
+        snap.level = p.getLevel();
+        snap.exp = p.getExp();
+        snap.gameMode = p.getGameMode();
+        snap.returnLoc = p.getLocation().clone();
+
+        testSnapshots.put(p.getUniqueId(), snap);
+        saveTestSnapshots();
+
+        // Clear & equip clean Diamond Test Kit in Survival mode
+        p.getInventory().clear();
+        p.getInventory().setArmorContents(new ItemStack[]{
+            new ItemStack(Material.DIAMOND_BOOTS),
+            new ItemStack(Material.DIAMOND_LEGGINGS),
+            new ItemStack(Material.DIAMOND_CHESTPLATE),
+            new ItemStack(Material.DIAMOND_HELMET)
+        });
+        p.getInventory().setItemInOffHand(new ItemStack(Material.SHIELD));
+        p.getInventory().setItem(0, new ItemStack(Material.DIAMOND_SWORD));
+        p.getInventory().setItem(1, new ItemStack(Material.DIAMOND_PICKAXE));
+        p.getInventory().setItem(2, new ItemStack(Material.DIAMOND_SHOVEL));
+        p.getInventory().setItem(3, new ItemStack(Material.DIAMOND_AXE));
+        p.getInventory().setItem(4, new ItemStack(Material.COOKED_BEEF, 32));
+        p.getInventory().setItem(5, new ItemStack(Material.TORCH, 64));
+        p.getInventory().setItem(6, new ItemStack(Material.COBBLESTONE, 64));
+        p.getInventory().setItem(7, new ItemStack(Material.WATER_BUCKET));
+        p.setLevel(0);
+        p.setExp(0f);
+        p.setGameMode(GameMode.SURVIVAL);
+        p.setHealth(p.getMaxHealth());
+        p.setFoodLevel(20);
+        p.setSaturation(20f);
+
+        p.sendMessage(color("&8[&6Extraction Test&8] &aSaved your real inventory & equipped Diamond Test Kit! "
+            + "&7Your real items will auto-restore when you extract, die, or run &e/extract test &7again."));
+
+        Location drop = findSafeRandomEntry(miningWorld);
+        p.teleport(drop);
+    }
+
+    private void restoreTestSnapshot(Player p, boolean teleportBack) {
+        TestSnapshot snap = testSnapshots.remove(p.getUniqueId());
+        if (snap == null) return;
+        saveTestSnapshots();
+
+        p.getInventory().clear();
+        if (snap.contents != null) p.getInventory().setContents(snap.contents);
+        if (snap.armor != null) p.getInventory().setArmorContents(snap.armor);
+        if (snap.offhand != null) p.getInventory().setItemInOffHand(snap.offhand);
+        p.setLevel(snap.level);
+        p.setExp(snap.exp);
+        if (snap.gameMode != null) p.setGameMode(snap.gameMode);
+        if (teleportBack && snap.returnLoc != null && snap.returnLoc.getWorld() != null) {
+            p.teleport(snap.returnLoc);
+        }
+        p.sendMessage(color("&8[&6Extraction Test&8] &aTest kit cleared — your original inventory, armor & XP have been restored!"));
+        p.playSound(p.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.8f, 1.2f);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void loadTestSnapshots() {
+        testSnapshots.clear();
+        if (!snapshotsFile.exists()) return;
+        YamlConfiguration yml = YamlConfiguration.loadConfiguration(snapshotsFile);
+        ConfigurationSection sec = yml.getConfigurationSection("snapshots");
+        if (sec == null) return;
+        for (String key : sec.getKeys(false)) {
+            ConfigurationSection c = sec.getConfigurationSection(key);
+            if (c == null) continue;
+            try {
+                UUID uuid = UUID.fromString(key);
+                TestSnapshot s = new TestSnapshot();
+                List<ItemStack> cont = (List<ItemStack>) c.getList("contents");
+                List<ItemStack> arm = (List<ItemStack>) c.getList("armor");
+                s.contents = cont != null ? cont.toArray(new ItemStack[0]) : null;
+                s.armor = arm != null ? arm.toArray(new ItemStack[0]) : null;
+                s.offhand = c.getItemStack("offhand");
+                s.level = c.getInt("level", 0);
+                s.exp = (float) c.getDouble("exp", 0.0);
+                try {
+                    s.gameMode = GameMode.valueOf(c.getString("gamemode", "SURVIVAL"));
+                } catch (Exception ignored) {
+                    s.gameMode = GameMode.SURVIVAL;
+                }
+                s.returnLoc = c.getLocation("return-loc");
+                testSnapshots.put(uuid, s);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void saveTestSnapshots() {
+        YamlConfiguration yml = new YamlConfiguration();
+        for (Map.Entry<UUID, TestSnapshot> entry : testSnapshots.entrySet()) {
+            String base = "snapshots." + entry.getKey() + ".";
+            TestSnapshot s = entry.getValue();
+            yml.set(base + "contents", s.contents != null ? Arrays.asList(s.contents) : null);
+            yml.set(base + "armor", s.armor != null ? Arrays.asList(s.armor) : null);
+            yml.set(base + "offhand", s.offhand);
+            yml.set(base + "level", s.level);
+            yml.set(base + "exp", (double) s.exp);
+            yml.set(base + "gamemode", s.gameMode != null ? s.gameMode.name() : "SURVIVAL");
+            yml.set(base + "return-loc", s.returnLoc);
+        }
+        try {
+            if (!getDataFolder().exists()) getDataFolder().mkdirs();
+            yml.save(snapshotsFile);
+        } catch (IOException e) {
+            getLogger().severe("Failed to save test-snapshots.yml: " + e.getMessage());
+        }
     }
 
     // -------------------- State Persistence --------------------
@@ -1047,6 +1221,16 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             this.x = x;
             this.z = z;
         }
+    }
+
+    private static final class TestSnapshot {
+        ItemStack[] contents;
+        ItemStack[] armor;
+        ItemStack offhand;
+        int level;
+        float exp;
+        GameMode gameMode;
+        Location returnLoc;
     }
 
     private static final class RaidSession {

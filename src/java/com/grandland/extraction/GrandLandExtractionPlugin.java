@@ -28,6 +28,7 @@ import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Mob;
 import org.bukkit.entity.Monster;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -513,14 +514,17 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             }
         }
 
-        // 4. Periodic hostile threat spawner
+        // 4. Periodic hostile hunting squad spawner (2-3 aggro'd theme mobs per wave!)
         if (hostileSpawnerEnabled) {
             hostileTickCounter++;
             if (hostileTickCounter >= hostileIntervalSeconds) {
                 hostileTickCounter = 0;
                 for (Player p : players) {
                     if (p.getGameMode() == GameMode.SURVIVAL && rng.nextDouble() < hostileSpawnChance) {
-                        spawnThemeThreatNear(p, false);
+                        int squadSize = 2 + rng.nextInt(2); // 2-3 mobs per hunting squad
+                        for (int k = 0; k < squadSize; k++) {
+                            spawnThemeThreatNear(p, false);
+                        }
                     }
                 }
             }
@@ -827,7 +831,11 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
 
         Location loc = new Location(w, sx + 0.5, sy, sz + 0.5);
         Entity spawned = w.spawnEntity(loc, type);
-        if (spawned instanceof LivingEntity le && ambush) {
+        if (spawned instanceof Mob mob) {
+            // Immediately lock onto the raider so mobs actively hunt instead of wandering!
+            mob.setTarget(p);
+        }
+        if (spawned instanceof LivingEntity && ambush) {
             p.sendMessage(color("&8[&6Extraction&8] &c⚠ A hostile &4" + mobName.toLowerCase(Locale.ROOT).replace('_', ' ')
                 + " &chas spotted your extraction signal!"));
         }
@@ -1002,6 +1010,15 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 + " &8(&f/extract zones &8for coords; hold &e" + extractChannelSeconds + "s&8)"));
             p.sendMessage(color("&8&m-----------------------------------------------------"));
             p.playSound(p.getLocation(), Sound.AMBIENT_CAVE, 0.9f, 0.8f);
+            // Spawn an initial hunting squad 10 seconds after drop-in so danger is immediate!
+            if (hostileSpawnerEnabled) {
+                Bukkit.getScheduler().runTaskLater(this, () -> {
+                    if (p.isOnline() && isMiningWorld(p.getWorld()) && p.getGameMode() == GameMode.SURVIVAL) {
+                        spawnThemeThreatNear(p, false);
+                        spawnThemeThreatNear(p, false);
+                    }
+                }, 200L);
+            }
         }
         return s;
     }

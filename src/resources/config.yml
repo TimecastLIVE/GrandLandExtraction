@@ -71,14 +71,14 @@ auto-reset:
   # Console command template (%world% is replaced with the active theme's world)
   regen-command: "mv regen %world% --seed"
 
-# Hostile threat spawner (periodically spawns big threats near players)
+# Hostile threat spawner (periodically spawns 2-3 aggro'd hunting squads near players!)
 hostile-spawner:
   enabled: true
-  interval-seconds: 25
-  spawn-chance-per-player: 0.85
+  interval-seconds: 20
+  spawn-chance-per-player: 0.90
   min-distance: 16
   max-distance: 30
-  max-nearby-hostiles: 20
+  max-nearby-hostiles: 22
   # Extra spawn boost when a player is actively channeling an extraction (spawns 2 guards!)
   extraction-ambush-chance: 0.85
 

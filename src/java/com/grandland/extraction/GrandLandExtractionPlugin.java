@@ -103,10 +103,20 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private final Random rng = new Random();
     private File stateFile;
     private File snapshotsFile;
+    private File scavLootFile;
     private NamespacedKey keyTierPdc;
     private NamespacedKey keyUsesPdc;
     private NamespacedKey firPdc;
     private final Map<UUID, TestSnapshot> testSnapshots = new HashMap<>();
+    private final Map<UUID, Long> scavCooldownUntil = new HashMap<>();
+    private final Map<UUID, List<ItemStack>> scavLootBoxes = new HashMap<>();
+    private final Map<UUID, PartyDrop> activePartyDrops = new HashMap<>();
+
+    // Scav & Party Raid Config
+    private int scavCooldownSeconds;
+    private boolean scavAdminBypassCooldown;
+    private int maxPartyRaidPlayers;
+    private int partySyncWindowSeconds;
 
     // Loot Caches & Locked Vaults Config
     private boolean lootEnabled;
@@ -173,12 +183,14 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         saveDefaultConfig();
         this.stateFile = new File(getDataFolder(), "state.yml");
         this.snapshotsFile = new File(getDataFolder(), "test-snapshots.yml");
+        this.scavLootFile = new File(getDataFolder(), "scav-loot.yml");
         this.keyTierPdc = new NamespacedKey(this, "extract_key_tier");
         this.keyUsesPdc = new NamespacedKey(this, "extract_key_uses");
         this.firPdc = new NamespacedKey(this, "found_in_raid");
         loadSettings();
         loadState();
         loadTestSnapshots();
+        loadScavLoot();
 
         getServer().getPluginManager().registerEvents(this, this);
         if (getCommand("extract") != null) {
@@ -279,6 +291,11 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         this.cacheKeyChance = Math.max(0.0, getConfig().getDouble("raid-loot.cache-key-chance", 0.20));
         this.mobKeyDropChance = Math.max(0.0, getConfig().getDouble("raid-loot.mob-key-chance", 0.06));
         this.bossKeyDropChance = Math.max(0.0, getConfig().getDouble("raid-loot.boss-key-chance", 0.25));
+
+        this.scavCooldownSeconds = Math.max(0, getConfig().getInt("scav.cooldown-seconds", 1800));
+        this.scavAdminBypassCooldown = getConfig().getBoolean("scav.admin-bypass-cooldown", true);
+        this.maxPartyRaidPlayers = Math.max(1, getConfig().getInt("party-raid.max-players", 5));
+        this.partySyncWindowSeconds = Math.max(10, getConfig().getInt("party-raid.sync-window-seconds", 60));
         rareDrops.clear();
         for (String spec : getConfig().getStringList("ore-bonus.rare-drops")) {
             String[] parts = spec.split(":");
@@ -589,6 +606,43 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
 
     private void completeExtraction(Player p, Zone zone) {
         endRaidSession(p);
+
+        // If extracting as a Scav, collect all extracted Scav loot before restoring real inventory!
+        TestSnapshot snap = testSnapshots.get(p.getUniqueId());
+        if (snap != null && snap.isScav) {
+            List<ItemStack> extractedLoot = collectAllPlayerItems(p);
+            scavCooldownUntil.put(p.getUniqueId(), System.currentTimeMillis() + (scavCooldownSeconds * 1000L));
+            Location exit = getExitLocation();
+            restoreTestSnapshot(p, false);
+            p.teleport(exit);
+
+            if (!extractedLoot.isEmpty()) {
+                List<ItemStack> overflow = new ArrayList<>();
+                for (ItemStack it : extractedLoot) {
+                    if (p.getInventory().firstEmpty() != -1) {
+                        p.getInventory().addItem(it);
+                    } else {
+                        overflow.add(it);
+                    }
+                }
+                if (!overflow.isEmpty()) {
+                    scavLootBoxes.computeIfAbsent(p.getUniqueId(), k -> new ArrayList<>()).addAll(overflow);
+                    saveScavLoot();
+                }
+                p.sendMessage(color("&8&m-----------------------------------------------------"));
+                p.sendMessage(color("&a&lSCAV EXTRACTION SUCCESSFUL! &7(" + zone.label + ")"));
+                p.sendMessage(color("&fYour real gear was restored AND you kept all &e" + extractedLoot.size() + " &fextracted item stack(s)!"));
+                if (!overflow.isEmpty()) {
+                    p.sendMessage(color("&e" + overflow.size() + " &7overflow stack(s) saved safely — run &e/extract claim &7to collect them!"));
+                }
+                p.sendMessage(color("&8&m-----------------------------------------------------"));
+            } else {
+                p.sendMessage(color("&8[&6Scav Extraction&8] &aExtracted safely! Your real gear has been restored."));
+            }
+            p.playSound(p.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.9f, 1.0f);
+            return;
+        }
+
         Location exit = getExitLocation();
         p.teleport(exit);
         p.playSound(p.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.9f, 1.0f);
@@ -606,15 +660,11 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         World current = p.getWorld();
         World activeWorld = getMiningWorld();
 
-        // If player stepped through the Lobby Portal into base mining_world, redirect to a smart random drop in today's active dimension (async!)
+        // Lobby Portal entry: supports Party Squad Drops (max 5 players within sync window)!
         if (activeWorld != null && current.getName().equalsIgnoreCase(worldName)
             && !isMiningWorld(event.getFrom())) {
             if (!sessions.containsKey(p.getUniqueId())) {
-                findSafeRandomEntryAsync(activeWorld, true, 6, smartDrop -> {
-                    if (!p.isOnline()) return;
-                    startRaidSession(p, true, smartDrop);
-                    p.teleport(smartDrop);
-                });
+                handlePortalRaidEntry(p, activeWorld);
                 return;
             }
         }
@@ -656,8 +706,18 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         Player p = event.getEntity();
         if (!isMiningWorld(p.getWorld())) return;
 
-        if (testSnapshots.containsKey(p.getUniqueId())) {
-            // Test raid: never drop test diamond gear into the economy; real items restore on respawn!
+        TestSnapshot snap = testSnapshots.get(p.getUniqueId());
+        if (snap != null) {
+            if (snap.isScav) {
+                // Real Tarkov Scav death: Scav gear & raid loot drop for other players, real pre-raid gear restores on respawn!
+                event.setKeepInventory(false);
+                event.setKeepLevel(false);
+                scavCooldownUntil.put(p.getUniqueId(), System.currentTimeMillis() + (scavCooldownSeconds * 1000L));
+                endRaidSession(p);
+                p.sendMessage(color("&8[&6Scav Raid&8] &c&lSCAV MIA! &7You lost your Scav loot, but your real inventory will restore on respawn!"));
+                return;
+            }
+            // Admin test raid: never drop test diamond gear into the economy; real items restore on respawn!
             event.getDrops().clear();
             event.setDroppedExp(0);
             event.setKeepInventory(false);
@@ -1329,6 +1389,44 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             return true;
         }
 
+        if (sub.equals("scav")) {
+            if (!(sender instanceof Player p)) {
+                sender.sendMessage("Players only.");
+                return true;
+            }
+            if (!p.hasPermission("grandlandextraction.use") && !p.hasPermission("grandlandextraction.admin")) {
+                p.sendMessage(color("&cYou don't have permission to enter the Extraction Mining World."));
+                return true;
+            }
+            if (isMiningWorld(p.getWorld()) || testSnapshots.containsKey(p.getUniqueId())) {
+                p.sendMessage(color("&8[&6Scav Raid&8] &eYou are already inside a raid!"));
+                return true;
+            }
+            boolean bypassCd = scavAdminBypassCooldown && p.hasPermission("grandlandextraction.admin");
+            Long cdUntil = scavCooldownUntil.get(p.getUniqueId());
+            if (!bypassCd && cdUntil != null && cdUntil > System.currentTimeMillis()) {
+                long leftSec = (cdUntil - System.currentTimeMillis()) / 1000L;
+                p.sendMessage(color("&8[&6Scav Raid&8] &cYour Scav is resting! Ready again in &e" + formatDuration(leftSec) + "&c."));
+                return true;
+            }
+            World w = getMiningWorld();
+            if (w == null) {
+                p.sendMessage(color("&cExtraction world '" + getActiveWorldName() + "' is not loaded."));
+                return true;
+            }
+            startScavRaid(p, w);
+            return true;
+        }
+
+        if (sub.equals("claim") || sub.equals("pickup")) {
+            if (!(sender instanceof Player p)) {
+                sender.sendMessage("Players only.");
+                return true;
+            }
+            handleScavClaim(p);
+            return true;
+        }
+
         if (sub.equals("test")) {
             if (!(sender instanceof Player p)) {
                 sender.sendMessage("Players only.");
@@ -1433,10 +1531,10 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         sender.sendMessage(color("&8&m-----------------------------------------------------"));
         sender.sendMessage(color("&6&lGrand Land Extraction &8(&c" + (pvpEnabled ? "PvPvE" : "PvE") + "&8)"));
         sender.sendMessage(color("&7Current Theme: " + getActiveThemeName() + " &8| &7Resets daily at &e" + autoResetTime));
-        sender.sendMessage(color("&7• &e/extract enter &7— Drop into the Extraction Mining World (or use the Lobby portal!)"));
-        sender.sendMessage(color("&7• &e/extract zones &7— View today's Extraction Zone coordinates"));
-        sender.sendMessage(color("&7• &e/extract theme &7— View active hostile mobs & ore multipliers"));
-        sender.sendMessage(color("&7• &e/extract status &7— Check your remaining raid time & nearest extract"));
+        sender.sendMessage(color("&7• &e/extract enter &7— Drop in &fSOLO &7(use the &bLobby Portal &7to drop with your Party, max " + maxPartyRaidPlayers + "!)"));
+        sender.sendMessage(color("&7• &e/extract scav &7— Zero-risk &6Scav Run &7with random budget kit &8(" + (scavCooldownSeconds / 60) + "m cooldown; keep loot if you extract!)"));
+        sender.sendMessage(color("&7• &e/extract claim &7— Collect overflow Scav extraction loot"));
+        sender.sendMessage(color("&7• &e/extract zones &8| &e/extract vaults &8| &e/extract theme &8| &e/extract status"));
         if (sender.hasPermission("grandlandextraction.admin")) {
             sender.sendMessage(color("&7• &c/extract test &7— Safe admin test raid (saves real items, gives diamond kit, restores on exit/death)"));
             sender.sendMessage(color("&7• &c/extract reset &7— Evacuate, regen world & rotate theme | &c/extract reload"));
@@ -1448,7 +1546,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (args.length == 1) {
-            List<String> opts = new ArrayList<>(Arrays.asList("enter", "zones", "vaults", "theme", "status"));
+            List<String> opts = new ArrayList<>(Arrays.asList("enter", "scav", "claim", "zones", "vaults", "theme", "status"));
             if (sender.hasPermission("grandlandextraction.admin")) {
                 opts.add("test");
                 opts.add("givekey");
@@ -1560,7 +1658,8 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         if (!lootEnabled || !isMiningWorld(entity.getWorld())) return;
         Player killer = entity.getKiller();
         if (killer == null) return;
-        if (testSnapshots.containsKey(killer.getUniqueId())) return; // No key farming in admin test mode
+        TestSnapshot snap = testSnapshots.get(killer.getUniqueId());
+        if (snap != null && !snap.isScav) return; // No key farming in admin test mode (Scav runs CAN find keys!)
 
         EntityType t = entity.getType();
         boolean isBoss = (t == EntityType.WARDEN || t == EntityType.RAVAGER || t == EntityType.GHAST
@@ -1894,6 +1993,236 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         return world + "_" + x + "_" + y + "_" + z;
     }
 
+    // -------------------- Party Portal Sync & Tarkov Scav Runs --------------------
+
+    @SuppressWarnings("unchecked")
+    private UUID getPartyLeaderUuid(UUID playerUuid) {
+        try {
+            org.bukkit.plugin.Plugin partyPlugin = getServer().getPluginManager().getPlugin("GrandLandParty");
+            if (partyPlugin == null) return null;
+            return (UUID) partyPlugin.getClass().getMethod("getPartyLeader", UUID.class).invoke(partyPlugin, playerUuid);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private Set<UUID> getPartyMembers(UUID playerUuid) {
+        try {
+            org.bukkit.plugin.Plugin partyPlugin = getServer().getPluginManager().getPlugin("GrandLandParty");
+            if (partyPlugin == null) return Collections.emptySet();
+            Set<UUID> res = (Set<UUID>) partyPlugin.getClass().getMethod("getPartyMemberIds", UUID.class).invoke(partyPlugin, playerUuid);
+            return res != null ? res : Collections.emptySet();
+        } catch (Exception e) {
+            return Collections.emptySet();
+        }
+    }
+
+    private void handlePortalRaidEntry(Player p, World activeWorld) {
+        UUID leader = getPartyLeaderUuid(p.getUniqueId());
+        Set<UUID> members = leader != null ? getPartyMembers(p.getUniqueId()) : Collections.emptySet();
+
+        if (leader != null && members.size() > 1) {
+            long now = System.currentTimeMillis();
+            PartyDrop existing = activePartyDrops.get(leader);
+
+            if (existing != null
+                && existing.worldName.equalsIgnoreCase(activeWorld.getName())
+                && (now - existing.createdAtMs) <= (partySyncWindowSeconds * 1000L)) {
+                // Count how many party members are already in this raid drop
+                if (!existing.membersEntered.contains(p.getUniqueId()) && existing.membersEntered.size() >= maxPartyRaidPlayers) {
+                    p.sendMessage(color("&8[&6Extraction&8] &cParty raid is full (&e" + maxPartyRaidPlayers + "/" + maxPartyRaidPlayers + "&c max players per party)!"));
+                    p.teleport(getExitLocation());
+                    return;
+                }
+                existing.membersEntered.add(p.getUniqueId());
+                Location squadSpawn = existing.spawnLoc.clone().add((rng.nextDouble() - 0.5) * 2.0, 0, (rng.nextDouble() - 0.5) * 2.0);
+                Bukkit.getScheduler().runTask(this, () -> {
+                    if (!p.isOnline()) return;
+                    RaidSession s = startRaidSession(p, true, squadSpawn);
+                    s.allowedZones.clear();
+                    s.allowedZones.addAll(existing.assignedZones);
+                    p.teleport(squadSpawn);
+                    p.sendMessage(color("&8[&6Squad Drop&8] &aSpawned with your Party (&e" + existing.membersEntered.size() + "/" + maxPartyRaidPlayers + "&a)!"));
+                });
+                return;
+            }
+
+            // First party member through the portal: create a fresh squad drop window!
+            findSafeRandomEntryAsync(activeWorld, true, 6, smartDrop -> {
+                if (!p.isOnline()) return;
+                RaidSession s = startRaidSession(p, true, smartDrop);
+                PartyDrop drop = new PartyDrop(activeWorld.getName(), smartDrop, s.allowedZones, System.currentTimeMillis());
+                drop.membersEntered.add(p.getUniqueId());
+                activePartyDrops.put(leader, drop);
+                p.teleport(smartDrop);
+                p.sendMessage(color("&8[&6Squad Drop&8] &aParty drop opened for &e" + partySyncWindowSeconds + "s&a! Teammates stepping through the Lobby Portal will spawn with you (max " + maxPartyRaidPlayers + ")."));
+
+                for (UUID mId : members) {
+                    if (mId.equals(p.getUniqueId())) continue;
+                    Player mate = Bukkit.getPlayer(mId);
+                    if (mate != null && mate.isOnline() && !isMiningWorld(mate.getWorld())) {
+                        mate.sendMessage(color("&8[&6Squad Drop&8] &e" + p.getName() + " &adropped into Extraction! Step through the &bLobby Portal &awithin &e"
+                            + partySyncWindowSeconds + "s &ato spawn together (max " + maxPartyRaidPlayers + ")!"));
+                    }
+                }
+            });
+            return;
+        }
+
+        // Solo Lobby Portal drop
+        findSafeRandomEntryAsync(activeWorld, true, 6, smartDrop -> {
+            if (!p.isOnline()) return;
+            startRaidSession(p, true, smartDrop);
+            p.teleport(smartDrop);
+        });
+    }
+
+    private void startScavRaid(Player p, World miningWorld) {
+        TestSnapshot snap = new TestSnapshot();
+        snap.isScav = true;
+        snap.contents = p.getInventory().getContents().clone();
+        snap.armor = p.getInventory().getArmorContents().clone();
+        snap.offhand = p.getInventory().getItemInOffHand() != null ? p.getInventory().getItemInOffHand().clone() : null;
+        snap.level = p.getLevel();
+        snap.exp = p.getExp();
+        snap.gameMode = p.getGameMode();
+        snap.returnLoc = p.getLocation().clone();
+
+        testSnapshots.put(p.getUniqueId(), snap);
+        saveTestSnapshots();
+
+        // Equip a random scrappy Tarkov Scav loadout!
+        p.getInventory().clear();
+        Material[] helms = { null, Material.LEATHER_HELMET, Material.CHAINMAIL_HELMET, Material.IRON_HELMET };
+        Material[] chests = { Material.LEATHER_CHESTPLATE, Material.CHAINMAIL_CHESTPLATE, Material.IRON_CHESTPLATE };
+        Material[] legs = { null, Material.LEATHER_LEGGINGS, Material.CHAINMAIL_LEGGINGS };
+        Material[] boots = { null, Material.LEATHER_BOOTS, Material.CHAINMAIL_BOOTS, Material.IRON_BOOTS };
+
+        Material h = helms[rng.nextInt(helms.length)];
+        Material c = chests[rng.nextInt(chests.length)];
+        Material l = legs[rng.nextInt(legs.length)];
+        Material b = boots[rng.nextInt(boots.length)];
+        p.getInventory().setArmorContents(new ItemStack[]{
+            b != null ? new ItemStack(b) : null,
+            l != null ? new ItemStack(l) : null,
+            new ItemStack(c),
+            h != null ? new ItemStack(h) : null
+        });
+
+        if (rng.nextDouble() < 0.45) {
+            p.getInventory().setItemInOffHand(new ItemStack(Material.SHIELD));
+        }
+
+        // Random primary weapon
+        int wRoll = rng.nextInt(4);
+        if (wRoll == 0) {
+            p.getInventory().setItem(0, new ItemStack(Material.IRON_SWORD));
+        } else if (wRoll == 1) {
+            p.getInventory().setItem(0, new ItemStack(Material.STONE_SWORD));
+            p.getInventory().setItem(1, new ItemStack(Material.BOW));
+            p.getInventory().setItem(8, new ItemStack(Material.ARROW, 16 + rng.nextInt(17)));
+        } else if (wRoll == 2) {
+            p.getInventory().setItem(0, new ItemStack(Material.IRON_AXE));
+        } else {
+            p.getInventory().setItem(0, new ItemStack(Material.STONE_SWORD));
+        }
+
+        p.getInventory().setItem(2, new ItemStack(rng.nextBoolean() ? Material.IRON_PICKAXE : Material.STONE_PICKAXE));
+        Material[] foods = { Material.BREAD, Material.BAKED_POTATO, Material.COOKED_CHICKEN };
+        p.getInventory().setItem(3, new ItemStack(foods[rng.nextInt(foods.length)], 8 + rng.nextInt(9)));
+        p.getInventory().setItem(4, new ItemStack(Material.TORCH, 16 + rng.nextInt(17)));
+        p.getInventory().setItem(5, new ItemStack(Material.COBBLESTONE, 16 + rng.nextInt(33)));
+
+        p.setLevel(0);
+        p.setExp(0f);
+        p.setGameMode(GameMode.SURVIVAL);
+        p.setHealth(p.getMaxHealth());
+        p.setFoodLevel(20);
+        p.setSaturation(12f);
+
+        p.sendMessage(color("&8[&6Scav Raid&8] &aSaved your real inventory & equipped a random &eScav Loadout&a! "
+            + "&7Extract alive to keep everything you loot — die and your real gear is still safe!"));
+
+        // Scav command always drops SOLO
+        findSafeRandomEntryAsync(miningWorld, true, 6, drop -> {
+            if (p.isOnline()) {
+                startRaidSession(p, true, drop);
+                p.teleport(drop);
+            }
+        });
+    }
+
+    private List<ItemStack> collectAllPlayerItems(Player p) {
+        List<ItemStack> all = new ArrayList<>();
+        for (ItemStack it : p.getInventory().getContents()) {
+            if (it != null && it.getType() != Material.AIR) all.add(it.clone());
+        }
+        for (ItemStack it : p.getInventory().getArmorContents()) {
+            if (it != null && it.getType() != Material.AIR) all.add(it.clone());
+        }
+        ItemStack off = p.getInventory().getItemInOffHand();
+        if (off != null && off.getType() != Material.AIR) all.add(off.clone());
+        return all;
+    }
+
+    private void handleScavClaim(Player p) {
+        List<ItemStack> box = scavLootBoxes.get(p.getUniqueId());
+        if (box == null || box.isEmpty()) {
+            p.sendMessage(color("&8[&6Scav Loot&8] &7You have no unclaimed Scav loot."));
+            return;
+        }
+        int claimed = 0;
+        List<ItemStack> remaining = new ArrayList<>();
+        for (ItemStack it : box) {
+            if (p.getInventory().firstEmpty() != -1) {
+                p.getInventory().addItem(it);
+                claimed++;
+            } else {
+                remaining.add(it);
+            }
+        }
+        if (remaining.isEmpty()) {
+            scavLootBoxes.remove(p.getUniqueId());
+        } else {
+            scavLootBoxes.put(p.getUniqueId(), remaining);
+        }
+        saveScavLoot();
+        p.sendMessage(color("&8[&6Scav Loot&8] &aClaimed &e" + claimed + " &astack(s) of Scav loot"
+            + (remaining.isEmpty() ? "!" : " &7(" + remaining.size() + " still waiting — free up inventory space).")));
+    }
+
+    @SuppressWarnings("unchecked")
+    private void loadScavLoot() {
+        scavLootBoxes.clear();
+        if (!scavLootFile.exists()) return;
+        YamlConfiguration yml = YamlConfiguration.loadConfiguration(scavLootFile);
+        ConfigurationSection sec = yml.getConfigurationSection("boxes");
+        if (sec == null) return;
+        for (String u : sec.getKeys(false)) {
+            try {
+                List<ItemStack> items = (List<ItemStack>) sec.getList(u);
+                if (items != null && !items.isEmpty()) {
+                    scavLootBoxes.put(UUID.fromString(u), new ArrayList<>(items));
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void saveScavLoot() {
+        YamlConfiguration yml = new YamlConfiguration();
+        for (Map.Entry<UUID, List<ItemStack>> e : scavLootBoxes.entrySet()) {
+            yml.set("boxes." + e.getKey(), e.getValue());
+        }
+        try {
+            if (!getDataFolder().exists()) getDataFolder().mkdirs();
+            yml.save(scavLootFile);
+        } catch (IOException e) {
+            getLogger().severe("Failed to save scav-loot.yml: " + e.getMessage());
+        }
+    }
+
     // -------------------- Admin Safe Test Raid Snapshots --------------------
 
     private void startAdminTestRaid(Player p, World miningWorld) {
@@ -1988,6 +2317,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 } catch (Exception ignored) {
                     s.gameMode = GameMode.SURVIVAL;
                 }
+                s.isScav = c.getBoolean("is-scav", false);
                 s.returnLoc = c.getLocation("return-loc");
                 testSnapshots.put(uuid, s);
             } catch (Exception ignored) {
@@ -2006,6 +2336,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             yml.set(base + "level", s.level);
             yml.set(base + "exp", (double) s.exp);
             yml.set(base + "gamemode", s.gameMode != null ? s.gameMode.name() : "SURVIVAL");
+            yml.set(base + "is-scav", s.isScav);
             yml.set(base + "return-loc", s.returnLoc);
         }
         try {
@@ -2154,7 +2485,23 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         }
     }
 
+    private static final class PartyDrop {
+        final String worldName;
+        final Location spawnLoc;
+        final Set<String> assignedZones;
+        final long createdAtMs;
+        final Set<UUID> membersEntered = new HashSet<>();
+
+        PartyDrop(String worldName, Location spawnLoc, Set<String> assignedZones, long createdAtMs) {
+            this.worldName = worldName;
+            this.spawnLoc = spawnLoc;
+            this.assignedZones = new HashSet<>(assignedZones);
+            this.createdAtMs = createdAtMs;
+        }
+    }
+
     private static final class TestSnapshot {
+        boolean isScav;
         ItemStack[] contents;
         ItemStack[] armor;
         ItemStack offhand;

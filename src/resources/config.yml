@@ -104,6 +104,18 @@ raid-loot:
   mob-key-chance: 0.06
   boss-key-chance: 0.25
 
+# Tarkov-style Zero-Risk Scav Runs (/extract scav)
+scav:
+  # Cooldown in seconds between Scav runs (1800 = 30 minutes)
+  cooldown-seconds: 1800
+  admin-bypass-cooldown: true
+
+# Party Portal Raids (stepping through the Lobby Portal with your /party)
+party-raid:
+  max-players: 5
+  # Seconds after the first party member enters for teammates to spawn together
+  sync-window-seconds: 60
+
 # =====================================================================
 # Rotating Reset Themes — a new theme (and dimension/weather!) rotates every 24h!
 # time: -1 (normal day/night), 13000 (dusk), 18000 (midnight)

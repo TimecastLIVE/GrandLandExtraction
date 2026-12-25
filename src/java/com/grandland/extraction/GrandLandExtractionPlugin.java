@@ -46,6 +46,8 @@ import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryMoveItemEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
@@ -125,6 +127,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private int partySyncWindowSeconds;
     private boolean deathCrateEnabled;
     private int deathCrateDespawnSeconds;
+    private boolean deathCrateBlockSelfLoot;
 
     // Active Raider Death Crates (locKey -> DeathCrate)
     private final Map<String, DeathCrate> activeDeathCrates = new LinkedHashMap<>();
@@ -309,6 +312,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         this.partySyncWindowSeconds = Math.max(10, getConfig().getInt("party-raid.sync-window-seconds", 60));
         this.deathCrateEnabled = getConfig().getBoolean("death-crate.enabled", true);
         this.deathCrateDespawnSeconds = Math.max(60, getConfig().getInt("death-crate.despawn-seconds", 1800));
+        this.deathCrateBlockSelfLoot = getConfig().getBoolean("death-crate.block-self-loot", true);
         rareDrops.clear();
         for (String spec : getConfig().getStringList("ore-bonus.rare-drops")) {
             String[] parts = spec.split(":");
@@ -1757,6 +1761,8 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
 
         long expiresAt = System.currentTimeMillis() + (deathCrateDespawnSeconds * 1000L);
         DeathCrate crate = new DeathCrate(
+            p.getUniqueId(),
+            p.getName(),
             w.getName(),
             primary.getX(), primary.getY(), primary.getZ(),
             secondary != null,
@@ -1768,6 +1774,76 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         activeDeathCrates.put(vaultKey(w.getName(), primary.getX(), primary.getY(), primary.getZ()), crate);
         if (secondary != null) {
             activeDeathCrates.put(vaultKey(w.getName(), secondary.getX(), secondary.getY(), secondary.getZ()), crate);
+        }
+    }
+
+    private DeathCrate findDeathCrate(Block b) {
+        if (b == null || activeDeathCrates.isEmpty()) return null;
+        return activeDeathCrates.get(vaultKey(b.getWorld().getName(), b.getX(), b.getY(), b.getZ()));
+    }
+
+    private DeathCrate findDeathCrate(InventoryHolder holder) {
+        if (holder == null || activeDeathCrates.isEmpty()) return null;
+        if (holder instanceof Chest c) {
+            return activeDeathCrates.get(vaultKey(c.getWorld().getName(), c.getX(), c.getY(), c.getZ()));
+        }
+        if (holder instanceof DoubleChest dc) {
+            DeathCrate crate = null;
+            if (dc.getLeftSide() instanceof Chest l) {
+                crate = activeDeathCrates.get(vaultKey(l.getWorld().getName(), l.getX(), l.getY(), l.getZ()));
+            }
+            if (crate == null && dc.getRightSide() instanceof Chest r) {
+                crate = activeDeathCrates.get(vaultKey(r.getWorld().getName(), r.getX(), r.getY(), r.getZ()));
+            }
+            return crate;
+        }
+        return null;
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onDeathCrateInteract(PlayerInteractEvent event) {
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
+        Block b = event.getClickedBlock();
+        DeathCrate crate = findDeathCrate(b);
+        if (crate == null) return;
+        if (deathCrateBlockSelfLoot && crate.ownerId.equals(event.getPlayer().getUniqueId())) {
+            event.setCancelled(true);
+            if (event.getHand() == EquipmentSlot.HAND) {
+                event.getPlayer().sendMessage(color("&8[&cDeath Crate&8] &cYou cannot loot your own body! &7(Other raiders or teammates can still loot it.)"));
+                event.getPlayer().playSound(b.getLocation(), Sound.BLOCK_CHEST_LOCKED, 0.9f, 0.8f);
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onDeathCrateOpen(InventoryOpenEvent event) {
+        if (!deathCrateBlockSelfLoot || activeDeathCrates.isEmpty()) return;
+        DeathCrate crate = findDeathCrate(event.getInventory().getHolder());
+        if (crate != null && crate.ownerId.equals(event.getPlayer().getUniqueId())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onDeathCrateBreak(BlockBreakEvent event) {
+        Block b = event.getBlock();
+        DeathCrate crate = findDeathCrate(b);
+        if (crate == null) return;
+        if (deathCrateBlockSelfLoot && crate.ownerId.equals(event.getPlayer().getUniqueId())) {
+            event.setCancelled(true);
+            event.getPlayer().sendMessage(color("&8[&cDeath Crate&8] &cYou cannot break your own body crate!"));
+            event.getPlayer().playSound(b.getLocation(), Sound.BLOCK_CHEST_LOCKED, 0.9f, 0.8f);
+            return;
+        }
+        // If another raider breaks the crate, stop tracking this chest half
+        activeDeathCrates.remove(vaultKey(b.getWorld().getName(), b.getX(), b.getY(), b.getZ()));
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onDeathCrateHopperMove(InventoryMoveItemEvent event) {
+        if (activeDeathCrates.isEmpty()) return;
+        if (findDeathCrate(event.getSource().getHolder()) != null) {
+            event.setCancelled(true);
         }
     }
 
@@ -1813,18 +1889,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     public void onDeathCrateClose(InventoryCloseEvent event) {
         if (activeDeathCrates.isEmpty()) return;
         Inventory inv = event.getInventory();
-        InventoryHolder holder = inv.getHolder();
-        DeathCrate crate = null;
-        if (holder instanceof Chest c) {
-            crate = activeDeathCrates.get(vaultKey(c.getWorld().getName(), c.getX(), c.getY(), c.getZ()));
-        } else if (holder instanceof DoubleChest dc) {
-            if (dc.getLeftSide() instanceof Chest l) {
-                crate = activeDeathCrates.get(vaultKey(l.getWorld().getName(), l.getX(), l.getY(), l.getZ()));
-            }
-            if (crate == null && dc.getRightSide() instanceof Chest r) {
-                crate = activeDeathCrates.get(vaultKey(r.getWorld().getName(), r.getX(), r.getY(), r.getZ()));
-            }
-        }
+        DeathCrate crate = findDeathCrate(inv.getHolder());
         if (crate == null) return;
 
         // Auto-remove Death Crate immediately once completely looted!
@@ -2674,13 +2739,18 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     }
 
     private static final class DeathCrate {
+        final UUID ownerId;
+        final String ownerName;
         final String world;
         final int x1, y1, z1;
         final boolean isDouble;
         final int x2, y2, z2;
         final long expiresAtMs;
 
-        DeathCrate(String world, int x1, int y1, int z1, boolean isDouble, int x2, int y2, int z2, long expiresAtMs) {
+        DeathCrate(UUID ownerId, String ownerName, String world, int x1, int y1, int z1,
+                   boolean isDouble, int x2, int y2, int z2, long expiresAtMs) {
+            this.ownerId = ownerId;
+            this.ownerName = ownerName;
             this.world = world;
             this.x1 = x1;
             this.y1 = y1;

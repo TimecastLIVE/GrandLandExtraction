@@ -121,6 +121,8 @@ death-crate:
   enabled: true
   # Auto-despawn timer in seconds (1800 = 30 minutes; also removes immediately when emptied!)
   despawn-seconds: 1800
+  # Prevent the dead player from re-entering and looting/breaking their own body (teammates & killers still can!)
+  block-self-loot: true
 
 # =====================================================================
 # Rotating Reset Themes — a new theme (and dimension/weather!) rotates every 24h!

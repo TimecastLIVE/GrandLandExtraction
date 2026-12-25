@@ -19,8 +19,8 @@ pvp-enabled: true
 # Disable Item Insurance / keepInventory inside mining_world (true = true Tarkov stakes!)
 disable-keep-inventory: true
 
-# Lock-in timer (seconds) after entering before Extraction Zones will accept you (900 = 15 minutes)
-lock-in-seconds: 900
+# Raid deadline (seconds) — you can extract anytime, but if time runs out you go MIA and lose everything! (900 = 15 minutes)
+raid-duration-seconds: 900
 
 # How many seconds you must hold inside an Extraction Zone to extract
 extract-channel-seconds: 10

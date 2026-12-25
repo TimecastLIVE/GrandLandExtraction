@@ -91,7 +91,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private double worldBorderRadius;
     private boolean pvpEnabled;
     private boolean disableKeepInventory;
-    private int lockInSeconds;
+    private int raidDurationSeconds;
     private int extractChannelSeconds;
     private int zoneCount;
     private double zoneRadius;
@@ -182,7 +182,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         this.worldBorderRadius = Math.max(100.0, getConfig().getDouble("world-border-radius", 750.0));
         this.pvpEnabled = getConfig().getBoolean("pvp-enabled", true);
         this.disableKeepInventory = getConfig().getBoolean("disable-keep-inventory", true);
-        this.lockInSeconds = Math.max(0, getConfig().getInt("lock-in-seconds", 900));
+        this.raidDurationSeconds = Math.max(60, getConfig().getInt("raid-duration-seconds", 900));
         this.extractChannelSeconds = Math.max(3, getConfig().getInt("extract-channel-seconds", 10));
 
         this.zoneCount = Math.max(1, getConfig().getInt("extraction-zones.count", 4));
@@ -302,41 +302,53 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             if (p.isDead() || p.getGameMode() == GameMode.SPECTATOR) continue;
 
             long elapsedSec = (now - s.enteredAtMs) / 1000L;
-            long lockRemaining = Math.max(0L, lockInSeconds - elapsedSec);
+            long raidRemaining = Math.max(0L, raidDurationSeconds - elapsedSec);
             Zone nearest = findNearestZone(p.getLocation());
 
-            // Check if player is standing inside an Extraction Zone
+            // 15-minute Raid Deadline — fail to extract in time = MIA (lose everything!)
+            if (raidRemaining <= 0L) {
+                if (p.hasPermission("grandlandextraction.admin") && p.getGameMode() == GameMode.CREATIVE) {
+                    updateBossBar(p, s, "&cRAID EXPIRED (Admin Creative Bypass)", 0.0, BarColor.RED);
+                    continue;
+                }
+                triggerMiaTimeout(p);
+                continue;
+            }
+
+            // Countdown warnings at 5m, 2m, 1m, 30s, 10s
+            if ((raidRemaining == 300 || raidRemaining == 120 || raidRemaining == 60 || raidRemaining == 30 || raidRemaining == 10)
+                && s.lastWarnSec != raidRemaining) {
+                s.lastWarnSec = raidRemaining;
+                p.sendMessage(color("&8[&6Extraction&8] &c&l" + formatDuration(raidRemaining)
+                    + " LEFT! &eReach an Extraction Zone before time runs out or you lose everything!"));
+                p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.9f, 0.6f);
+            }
+
+            // Extraction Zones are open immediately — hold inside for extractChannelSeconds to escape!
             Zone inside = findZoneContaining(p.getLocation());
             if (inside != null) {
-                if (lockRemaining > 0) {
-                    s.channelingZone = null;
+                if (s.channelingZone != inside) {
+                    s.channelingZone = inside;
                     s.channelSeconds = 0;
-                    updateBossBar(p, s, "&cEXTRACTION LOCKED &7(" + formatDuration(lockRemaining) + " remaining)",
-                        Math.max(0.0, Math.min(1.0, (double) elapsedSec / Math.max(1, lockInSeconds))), BarColor.RED);
+                    p.sendMessage(color("&8[&6Extraction&8] &aEntered &e" + inside.label + "&a! Hold position for &e"
+                        + extractChannelSeconds + "s &ato extract!"));
+                    p.playSound(p.getLocation(), Sound.BLOCK_BEACON_ACTIVATE, 0.8f, 1.2f);
+                    // Extraction ambush tension!
+                    if (hostileSpawnerEnabled && rng.nextDouble() < extractionAmbushChance) {
+                        spawnThemeThreatNear(p, true);
+                    }
                 } else {
-                    if (s.channelingZone != inside) {
-                        s.channelingZone = inside;
-                        s.channelSeconds = 0;
-                        p.sendMessage(color("&8[&6Extraction&8] &aEntered &e" + inside.label + "&a! Hold position for &e"
-                            + extractChannelSeconds + "s &ato extract!"));
-                        p.playSound(p.getLocation(), Sound.BLOCK_BEACON_ACTIVATE, 0.8f, 1.2f);
-                        // Extraction ambush tension!
-                        if (hostileSpawnerEnabled && rng.nextDouble() < extractionAmbushChance) {
-                            spawnThemeThreatNear(p, true);
-                        }
-                    } else {
-                        s.channelSeconds++;
-                    }
+                    s.channelSeconds++;
+                }
 
-                    int left = Math.max(0, extractChannelSeconds - s.channelSeconds);
-                    double progress = Math.min(1.0, (double) s.channelSeconds / extractChannelSeconds);
-                    updateBossBar(p, s, "&a&lEXTRACTING (" + inside.label + ") &e— Hold for " + left + "s!", progress, BarColor.GREEN);
-                    p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.5f, 1.0f + (float) (progress * 0.8));
+                int left = Math.max(0, extractChannelSeconds - s.channelSeconds);
+                double progress = Math.min(1.0, (double) s.channelSeconds / extractChannelSeconds);
+                updateBossBar(p, s, "&a&lEXTRACTING (" + inside.label + ") &e— Hold for " + left + "s! &8| &7Raid: " + formatDuration(raidRemaining), progress, BarColor.GREEN);
+                p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.5f, 1.0f + (float) (progress * 0.8));
 
-                    if (s.channelSeconds >= extractChannelSeconds) {
-                        completeExtraction(p, inside);
-                        continue;
-                    }
+                if (s.channelSeconds >= extractChannelSeconds) {
+                    completeExtraction(p, inside);
+                    continue;
                 }
             } else {
                 if (s.channelingZone != null) {
@@ -352,12 +364,10 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                     dirHint = " &8| &e" + nearest.label + " &f" + arrow + " &b" + dist + "m";
                 }
 
-                if (lockRemaining > 0) {
-                    double frac = Math.max(0.0, Math.min(1.0, (double) elapsedSec / Math.max(1, lockInSeconds)));
-                    updateBossBar(p, s, "&cLOCKED &f" + formatDuration(lockRemaining) + dirHint, frac, BarColor.RED);
-                } else {
-                    updateBossBar(p, s, "&aEXTRACTION OPEN" + dirHint, 1.0, BarColor.YELLOW);
-                }
+                double frac = Math.max(0.0, Math.min(1.0, (double) raidRemaining / Math.max(1, raidDurationSeconds)));
+                BarColor barColor = raidRemaining <= 120 ? BarColor.RED : (raidRemaining <= 300 ? BarColor.YELLOW : BarColor.GREEN);
+                String prefix = raidRemaining <= 120 ? "&c&lTIME LEFT: " : "&aRAID TIME: ";
+                updateBossBar(p, s, prefix + "&f" + formatDuration(raidRemaining) + dirHint, frac, barColor);
             }
         }
 
@@ -390,6 +400,17 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             int py = w.getHighestBlockYAt((int) Math.floor(px), (int) Math.floor(pz)) + 1;
             w.spawnParticle(Particle.FLAME, px, py + 0.2, pz, 1, 0, 0, 0, 0);
         }
+    }
+
+    private void triggerMiaTimeout(Player p) {
+        endRaidSession(p);
+        p.sendMessage(color("&8&m-----------------------------------------------------"));
+        p.sendMessage(color("&4&lMISSING IN ACTION (MIA)!"));
+        p.sendMessage(color("&cYou failed to extract within &e" + formatDuration(raidDurationSeconds) + " &cand lost everything!"));
+        p.sendMessage(color("&8&m-----------------------------------------------------"));
+        p.playSound(p.getLocation(), Sound.ENTITY_WITHER_DEATH, 0.8f, 0.7f);
+        // Clear inventory & teleport out (or kill so drops stay in the raid zone for other scavengers!)
+        p.setHealth(0.0);
     }
 
     private void completeExtraction(Player p, Zone zone) {
@@ -718,12 +739,12 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             if (t != null) {
                 p.sendMessage(color("&7• Active Theme: " + t.displayName + " &8— &7" + t.description));
             }
-            p.sendMessage(color("&7• Lock-In Timer: &e" + formatDuration(lockInSeconds) + " &7(escape commands blocked)"));
+            p.sendMessage(color("&7• &cRaid Deadline: &e" + formatDuration(raidDurationSeconds) + " &7— extract anytime before time runs out or lose everything!"));
             if (disableKeepInventory) {
-                p.sendMessage(color("&7• &cStakes: &fItem Insurance is &cDISABLED &fhere — die and you drop everything!"));
+                p.sendMessage(color("&7• &cStakes: &fItem Insurance is &cDISABLED &fhere — die or run out of time and you drop everything!"));
             }
             p.sendMessage(color("&7• &aHow to Escape: &fReach any glowing &eExtraction Zone &f(&e/extract zones&f) and hold &e"
-                + extractChannelSeconds + "s&f!"));
+                + extractChannelSeconds + "s&f! &8(Escape commands & portals disabled)"));
             p.sendMessage(color("&8&m-----------------------------------------------------"));
             p.playSound(p.getLocation(), Sound.AMBIENT_CAVE, 0.9f, 0.8f);
         }
@@ -893,10 +914,10 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             }
             RaidSession s = sessions.get(p.getUniqueId());
             long elapsed = s != null ? (System.currentTimeMillis() - s.enteredAtMs) / 1000L : 0L;
-            long lockLeft = Math.max(0L, lockInSeconds - elapsed);
+            long timeLeft = Math.max(0L, raidDurationSeconds - elapsed);
             Zone nearest = findNearestZone(p.getLocation());
             p.sendMessage(color("&8[&6Extraction&8] &7Theme: " + getActiveThemeName()
-                + " &8| &7Lock-in: " + (lockLeft > 0 ? ("&c" + formatDuration(lockLeft)) : "&aOPEN")));
+                + " &8| &7Time Remaining: &e" + formatDuration(timeLeft)));
             if (nearest != null) {
                 int dist = (int) Math.round(Math.hypot(nearest.x - p.getLocation().getX(), nearest.z - p.getLocation().getZ()));
                 p.sendMessage(color("&7Nearest Zone: &e" + nearest.label + " &8(&bX:" + (int) nearest.x + ", Z:" + (int) nearest.z
@@ -911,7 +932,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         sender.sendMessage(color("&7• &e/extract enter &7— Drop into the Extraction Mining World (or use the Lobby portal!)"));
         sender.sendMessage(color("&7• &e/extract zones &7— View today's Extraction Zone coordinates"));
         sender.sendMessage(color("&7• &e/extract theme &7— View active hostile mobs & ore multipliers"));
-        sender.sendMessage(color("&7• &e/extract status &7— Check your raid lock-in timer & nearest extract"));
+        sender.sendMessage(color("&7• &e/extract status &7— Check your remaining raid time & nearest extract"));
         if (sender.hasPermission("grandlandextraction.admin")) {
             sender.sendMessage(color("&7• &c/extract reset &7— Evacuate, regen world & rotate theme | &c/extract reload"));
         }
@@ -1033,6 +1054,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         BossBar bossBar;
         Zone channelingZone;
         int channelSeconds;
+        long lastWarnSec = -1L;
 
         RaidSession(long enteredAtMs) {
             this.enteredAtMs = enteredAtMs;

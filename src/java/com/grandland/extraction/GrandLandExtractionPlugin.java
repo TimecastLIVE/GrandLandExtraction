@@ -105,6 +105,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private File snapshotsFile;
     private NamespacedKey keyTierPdc;
     private NamespacedKey keyUsesPdc;
+    private NamespacedKey firPdc;
     private final Map<UUID, TestSnapshot> testSnapshots = new HashMap<>();
 
     // Loot Caches & Locked Vaults Config
@@ -174,6 +175,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         this.snapshotsFile = new File(getDataFolder(), "test-snapshots.yml");
         this.keyTierPdc = new NamespacedKey(this, "extract_key_tier");
         this.keyUsesPdc = new NamespacedKey(this, "extract_key_uses");
+        this.firPdc = new NamespacedKey(this, "found_in_raid");
         loadSettings();
         loadState();
         loadTestSnapshots();
@@ -1641,11 +1643,11 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
 
     private ItemStack rollCacheItem() {
         int r = rng.nextInt(12);
-        return switch (r) {
-            case 0 -> makeEnchantedGear(Material.DIAMOND_SWORD, 1, 2);
-            case 1 -> makeEnchantedGear(Material.DIAMOND_PICKAXE, 1, 2);
-            case 2 -> makeEnchantedGear(Material.IRON_CHESTPLATE, 2, 3);
-            case 3 -> makeEnchantedGear(Material.BOW, 1, 2);
+        ItemStack it = switch (r) {
+            case 0 -> makeEnchantedGear(Material.DIAMOND_SWORD, 1, 2, "cache");
+            case 1 -> makeEnchantedGear(Material.DIAMOND_PICKAXE, 1, 2, "cache");
+            case 2 -> makeEnchantedGear(Material.IRON_CHESTPLATE, 2, 3, "cache");
+            case 3 -> makeEnchantedGear(Material.BOW, 1, 2, "cache");
             case 4 -> makeRandomEnchantedBook(false);
             case 5 -> new ItemStack(Material.GOLDEN_APPLE, 1 + rng.nextInt(3));
             case 6 -> new ItemStack(Material.DIAMOND, 2 + rng.nextInt(5));
@@ -1655,25 +1657,28 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             case 10 -> new ItemStack(Material.GOLD_INGOT, 4 + rng.nextInt(8));
             default -> new ItemStack(Material.IRON_INGOT, 6 + rng.nextInt(10));
         };
+        return tagFoundInRaid(it, "Loot Cache");
     }
 
     private ItemStack rollVaultItem(String tier) {
+        ItemStack it;
         if (tier.equals("armory")) {
             int r = rng.nextInt(8);
-            return switch (r) {
-                case 0 -> makeEnchantedGear(Material.DIAMOND_SWORD, 2, 4);
-                case 1 -> makeEnchantedGear(Material.DIAMOND_AXE, 2, 3);
-                case 2 -> makeEnchantedGear(Material.DIAMOND_HELMET, 2, 3);
-                case 3 -> makeEnchantedGear(Material.DIAMOND_CHESTPLATE, 2, 4);
-                case 4 -> makeEnchantedGear(Material.DIAMOND_LEGGINGS, 2, 3);
-                case 5 -> makeEnchantedGear(Material.DIAMOND_BOOTS, 2, 3);
-                case 6 -> makeEnchantedGear(Material.BOW, 2, 4);
+            it = switch (r) {
+                case 0 -> makeEnchantedGear(Material.DIAMOND_SWORD, 2, 4, "armory");
+                case 1 -> makeEnchantedGear(Material.DIAMOND_AXE, 2, 3, "armory");
+                case 2 -> makeEnchantedGear(Material.DIAMOND_HELMET, 2, 3, "armory");
+                case 3 -> makeEnchantedGear(Material.DIAMOND_CHESTPLATE, 2, 4, "armory");
+                case 4 -> makeEnchantedGear(Material.DIAMOND_LEGGINGS, 2, 3, "armory");
+                case 5 -> makeEnchantedGear(Material.DIAMOND_BOOTS, 2, 3, "armory");
+                case 6 -> makeEnchantedGear(Material.BOW, 2, 4, "armory");
                 default -> new ItemStack(Material.GOLDEN_APPLE, 3 + rng.nextInt(4));
             };
+            return tagFoundInRaid(it, "Armory Vault");
         }
         if (tier.equals("vault")) {
             int r = rng.nextInt(7);
-            return switch (r) {
+            it = switch (r) {
                 case 0, 1 -> makeRandomEnchantedBook(true);
                 case 2 -> new ItemStack(Material.DIAMOND, 6 + rng.nextInt(10));
                 case 3 -> new ItemStack(Material.EMERALD, 8 + rng.nextInt(12));
@@ -1681,22 +1686,47 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 case 5 -> new ItemStack(Material.TOTEM_OF_UNDYING, 1);
                 default -> new ItemStack(Material.EXPERIENCE_BOTTLE, 12 + rng.nextInt(16));
             };
+            return tagFoundInRaid(it, "High-Value Vault");
         }
         // Marked Room (top-tier Tarkov loot!)
         int r = rng.nextInt(9);
-        return switch (r) {
-            case 0 -> makeEnchantedGear(Material.NETHERITE_SWORD, 3, 5);
-            case 1 -> makeEnchantedGear(Material.NETHERITE_PICKAXE, 3, 4);
-            case 2 -> makeEnchantedGear(Material.NETHERITE_CHESTPLATE, 3, 4);
+        it = switch (r) {
+            case 0 -> makeEnchantedGear(Material.NETHERITE_SWORD, 3, 5, "marked");
+            case 1 -> makeEnchantedGear(Material.NETHERITE_PICKAXE, 3, 4, "marked");
+            case 2 -> makeEnchantedGear(Material.NETHERITE_CHESTPLATE, 3, 4, "marked");
             case 3, 4 -> makeRandomEnchantedBook(true);
             case 5 -> new ItemStack(Material.ANCIENT_DEBRIS, 2 + rng.nextInt(3));
             case 6 -> new ItemStack(Material.SHULKER_SHELL, 2 + rng.nextInt(3));
             case 7 -> new ItemStack(Material.ENCHANTED_GOLDEN_APPLE, 1);
             default -> new ItemStack(Material.TOTEM_OF_UNDYING, 1);
         };
+        return tagFoundInRaid(it, "Marked Room");
     }
 
-    private ItemStack makeEnchantedGear(Material mat, int minEnch, int maxEnch) {
+    private ItemStack tagFoundInRaid(ItemStack item, String source) {
+        if (item == null || item.getType() == Material.AIR) return item;
+        // Only badge non-stackable gear, books, totems, and rare items so bulk ores/ingots still stack cleanly!
+        Material m = item.getType();
+        boolean shouldBadge = item.getMaxStackSize() == 1
+            || m == Material.ENCHANTED_GOLDEN_APPLE
+            || m == Material.ANCIENT_DEBRIS
+            || m == Material.SHULKER_SHELL;
+        if (!shouldBadge) return item;
+
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            List<String> lore = meta.hasLore() && meta.getLore() != null
+                ? new ArrayList<>(meta.getLore())
+                : new ArrayList<>();
+            lore.add(color("&6\u2714 Found in Raid &8(" + source + ")"));
+            meta.setLore(lore);
+            meta.getPersistentDataContainer().set(firPdc, PersistentDataType.BYTE, (byte) 1);
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    private ItemStack makeEnchantedGear(Material mat, int minEnch, int maxEnch, String tier) {
         ItemStack it = new ItemStack(mat);
         List<Enchantment> valid = new ArrayList<>();
         for (Enchantment e : Enchantment.values()) {
@@ -1711,7 +1741,38 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             int lvl = Math.max(1, Math.min(e.getMaxLevel(), 1 + rng.nextInt(e.getMaxLevel())));
             it.addUnsafeEnchantment(e, lvl);
         }
+
+        // Give every raid weapon/armor piece a unique Tarkov-inspired name colored by tier!
+        ItemMeta meta = it.getItemMeta();
+        if (meta != null) {
+            String colorCode = tier.equals("marked") ? "&5&l" : (tier.equals("armory") ? "&b&l" : "&e");
+            meta.setDisplayName(color(colorCode + pickUniqueGearName(mat)));
+            it.setItemMeta(meta);
+        }
         return it;
+    }
+
+    private String pickUniqueGearName(Material mat) {
+        String n = mat.name();
+        String[] pool;
+        if (n.endsWith("_SWORD")) {
+            pool = new String[]{ "Scav's Cleaver", "Riftbreaker", "Crimson Fang", "Raider's Edge", "Voidrender", "Ashblade", "Bloodstained Blade" };
+        } else if (n.endsWith("_AXE")) {
+            pool = new String[]{ "Breacher's Hatchet", "Siege Cleaver", "Bonebreaker", "Ironjaw Axe", "Raider's Maul" };
+        } else if (n.endsWith("_PICKAXE")) {
+            pool = new String[]{ "Deepcore Pick", "Veincutter", "Tunnel Rat's Pick", "Obsidian Breaker", "Rift Delver" };
+        } else if (mat == Material.BOW) {
+            pool = new String[]{ "Silent Stalker", "Dusk Recurve", "Sniper's Longbow", "Ghastbane", "Shadowdraw" };
+        } else if (n.endsWith("_HELMET")) {
+            pool = new String[]{ "Bulwark Helm", "Raider Visor", "Vanguard Crown", "Dreadguard Helmet", "Marked Guard Helm" };
+        } else if (n.endsWith("_CHESTPLATE")) {
+            pool = new String[]{ "Raider's Plate", "Fortress Cuirass", "Marked Guard Aegis", "Netherborn Rig", "Tactical Vest" };
+        } else if (n.endsWith("_LEGGINGS")) {
+            pool = new String[]{ "Shadowstalker Greaves", "Siege Legplates", "Vanguard Greaves", "Riftwalker Legs" };
+        } else {
+            pool = new String[]{ "Fortress Treads", "Silent Striders", "Raider Boots", "Extraction Runners" };
+        }
+        return pool[rng.nextInt(pool.length)];
     }
 
     private ItemStack makeRandomEnchantedBook(boolean highTier) {

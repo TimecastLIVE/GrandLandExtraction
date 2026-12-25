@@ -327,6 +327,14 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         border.setCenter(0.0, 0.0);
         border.setSize(worldBorderRadius * 2.0);
 
+        if (w.getEnvironment() == World.Environment.THE_END) {
+            for (Entity e : w.getEntities()) {
+                if (e.getType() == EntityType.ENDER_DRAGON) {
+                    e.remove();
+                }
+            }
+        }
+
         Theme t = getActiveTheme();
         if (t != null && w.getEnvironment() == World.Environment.NORMAL) {
             if (t.fixedTime >= 0L) {
@@ -702,6 +710,10 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     public void onCreatureSpawn(CreatureSpawnEvent event) {
         LivingEntity entity = event.getEntity();
         if (!isMiningWorld(entity.getWorld())) return;
+        if (entity.getType() == EntityType.ENDER_DRAGON) {
+            event.setCancelled(true);
+            return;
+        }
         if (!(entity instanceof Monster) && entity.getType() != EntityType.GHAST && entity.getType() != EntityType.PHANTOM && entity.getType() != EntityType.MAGMA_CUBE) {
             return;
         }

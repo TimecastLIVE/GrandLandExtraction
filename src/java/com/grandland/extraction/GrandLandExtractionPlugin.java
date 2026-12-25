@@ -595,13 +595,12 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         World current = p.getWorld();
         World activeWorld = getMiningWorld();
 
-        // If player stepped through the Lobby Portal into base mining_world, redirect to a smart random drop in today's active dimension
+        // If player stepped through the Lobby Portal into base mining_world, redirect to a smart random drop in today's active dimension (async!)
         if (activeWorld != null && current.getName().equalsIgnoreCase(worldName)
             && !isMiningWorld(event.getFrom())) {
-            // Always randomize portal entry so players never spawn-camp the portal or spawn next to an extract
             if (!sessions.containsKey(p.getUniqueId())) {
-                Bukkit.getScheduler().runTask(this, () -> {
-                    Location smartDrop = findSafeRandomEntry(activeWorld);
+                findSafeRandomEntryAsync(activeWorld, true, 6, smartDrop -> {
+                    if (!p.isOnline()) return;
                     startRaidSession(p, true, smartDrop);
                     p.teleport(smartDrop);
                 });
@@ -1083,48 +1082,63 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         return null;
     }
 
-    private Location findSafeRandomEntry(World w) {
+    private int[] pickSmartXZ(World w, boolean avoidPlayers) {
         boolean isEnd = w.getEnvironment() == World.Environment.THE_END;
         int maxR = isEnd ? 95 : Math.max(60, (int) (worldBorderRadius * 0.85));
         double minZoneDistSq = isEnd ? (55.0 * 55.0) : ((double) minSpawnDistFromZones * minSpawnDistFromZones);
         double minPlayerDistSq = 60.0 * 60.0;
 
-        Location fallback = null;
-        double fallbackScore = -1.0;
+        int bestX = 0, bestZ = 0;
+        double bestScore = -1.0;
 
         for (int attempt = 0; attempt < 60; attempt++) {
             int x = rng.nextInt(maxR * 2) - maxR;
             int z = rng.nextInt(maxR * 2) - maxR;
 
-            // Check distance from every Extraction Zone
             double nearestZoneSq = Double.MAX_VALUE;
             for (Zone zn : activeZones) {
                 double dSq = (zn.x - x) * (zn.x - x) + (zn.z - z) * (zn.z - z);
                 if (dSq < nearestZoneSq) nearestZoneSq = dSq;
             }
-            // Check distance from other players already in the raid
             boolean tooCloseToPlayer = false;
-            for (Player other : w.getPlayers()) {
-                double dSq = (other.getLocation().getX() - x) * (other.getLocation().getX() - x)
-                    + (other.getLocation().getZ() - z) * (other.getLocation().getZ() - z);
-                if (dSq < minPlayerDistSq) {
-                    tooCloseToPlayer = true;
-                    break;
+            if (avoidPlayers) {
+                for (Player other : w.getPlayers()) {
+                    double dSq = (other.getLocation().getX() - x) * (other.getLocation().getX() - x)
+                        + (other.getLocation().getZ() - z) * (other.getLocation().getZ() - z);
+                    if (dSq < minPlayerDistSq) {
+                        tooCloseToPlayer = true;
+                        break;
+                    }
                 }
             }
-
-            Location candidate = findSafeVerticalSpot(w, x, z);
-            if (candidate == null) continue;
-
             if (nearestZoneSq >= minZoneDistSq && !tooCloseToPlayer) {
-                return candidate;
+                return new int[]{ x, z };
             }
-            if (nearestZoneSq > fallbackScore) {
-                fallbackScore = nearestZoneSq;
-                fallback = candidate;
+            if (nearestZoneSq > bestScore) {
+                bestScore = nearestZoneSq;
+                bestX = x;
+                bestZ = z;
             }
         }
-        return fallback != null ? fallback : w.getSpawnLocation();
+        return new int[]{ bestX, bestZ };
+    }
+
+    private void findSafeRandomEntryAsync(World w, boolean avoidPlayers, int retriesLeft, java.util.function.Consumer<Location> callback) {
+        int[] xz = pickSmartXZ(w, avoidPlayers);
+        int x = xz[0];
+        int z = xz[1];
+        w.getChunkAtAsync(x >> 4, z >> 4).thenAccept(chunk ->
+            Bukkit.getScheduler().runTask(this, () -> {
+                Location candidate = findSafeVerticalSpot(w, x, z);
+                if (candidate != null) {
+                    callback.accept(candidate);
+                } else if (retriesLeft > 0) {
+                    findSafeRandomEntryAsync(w, avoidPlayers, retriesLeft - 1, callback);
+                } else {
+                    callback.accept(w.getSpawnLocation());
+                }
+            })
+        );
     }
 
     private Location findSafeVerticalSpot(World w, int x, int z) {
@@ -1301,8 +1315,13 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 p.sendMessage(color("&cExtraction world '" + worldName + "' is not loaded."));
                 return true;
             }
-            Location drop = findSafeRandomEntry(w);
-            p.teleport(drop);
+            p.sendMessage(color("&8[&6Extraction&8] &7Finding safe drop zone..."));
+            findSafeRandomEntryAsync(w, true, 6, drop -> {
+                if (p.isOnline()) {
+                    startRaidSession(p, true, drop);
+                    p.teleport(drop);
+                }
+            });
             return true;
         }
 
@@ -1508,34 +1527,40 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         World w = getMiningWorld();
         if (w == null) return;
 
-        // 1. Spawn Locked Vaults (armory, vault, marked)
+        // Stagger async chunk loads (1 structure every 10 ticks = 0ms main-thread lag!)
+        long delayTicks = 10L;
         String[] tiers = { "armory", "vault", "marked" };
         for (String tier : tiers) {
             for (int i = 0; i < vaultCountPerTier; i++) {
-                Location loc = findSafeRandomEntry(w);
-                if (loc == null) continue;
-                Block base = loc.getBlock().getRelative(0, -1, 0);
-                Block chestBlock = loc.getBlock();
-                base.setType(tier.equals("marked") ? Material.GILDED_BLACKSTONE : Material.CHISELED_DEEPSLATE, false);
-                chestBlock.setType(Material.CHEST, false);
-                if (chestBlock.getState() instanceof Chest ch) {
-                    ch.getInventory().clear();
-                }
-                String k = vaultKey(w.getName(), chestBlock.getX(), chestBlock.getY(), chestBlock.getZ());
-                activeVaults.put(k, new VaultRecord(w.getName(), chestBlock.getX(), chestBlock.getY(), chestBlock.getZ(), tier, false));
+                final String t = tier;
+                Bukkit.getScheduler().runTaskLater(this, () ->
+                    findSafeRandomEntryAsync(w, false, 6, loc -> {
+                        Block base = loc.getBlock().getRelative(0, -1, 0);
+                        Block chestBlock = loc.getBlock();
+                        base.setType(t.equals("marked") ? Material.GILDED_BLACKSTONE : Material.CHISELED_DEEPSLATE, false);
+                        chestBlock.setType(Material.CHEST, false);
+                        if (chestBlock.getState() instanceof Chest ch) {
+                            ch.getInventory().clear();
+                        }
+                        String k = vaultKey(w.getName(), chestBlock.getX(), chestBlock.getY(), chestBlock.getZ());
+                        activeVaults.put(k, new VaultRecord(w.getName(), chestBlock.getX(), chestBlock.getY(), chestBlock.getZ(), t, false));
+                        saveState();
+                    }), delayTicks);
+                delayTicks += 10L;
             }
         }
 
-        // 2. Spawn Scattered Loot Caches (barrels pre-filled with raid loot & chance for Extraction Keys!)
         for (int i = 0; i < lootCacheCount; i++) {
-            Location loc = findSafeRandomEntry(w);
-            if (loc == null) continue;
-            Block barrelBlock = loc.getBlock();
-            barrelBlock.setType(Material.BARREL, false);
-            if (barrelBlock.getState() instanceof Barrel barrel) {
-                fillLootCache(barrel.getInventory());
-            }
-            activeCaches.add(new int[]{ barrelBlock.getX(), barrelBlock.getY(), barrelBlock.getZ() });
+            Bukkit.getScheduler().runTaskLater(this, () ->
+                findSafeRandomEntryAsync(w, false, 6, loc -> {
+                    Block barrelBlock = loc.getBlock();
+                    barrelBlock.setType(Material.BARREL, false);
+                    if (barrelBlock.getState() instanceof Barrel barrel) {
+                        fillLootCache(barrel.getInventory());
+                    }
+                    activeCaches.add(new int[]{ barrelBlock.getX(), barrelBlock.getY(), barrelBlock.getZ() });
+                }), delayTicks);
+            delayTicks += 10L;
         }
     }
 
@@ -1794,10 +1819,14 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         p.setSaturation(20f);
 
         p.sendMessage(color("&8[&6Extraction Test&8] &aSaved your real inventory & equipped Diamond Test Kit! "
-            + "&7Your real items will auto-restore when you extract, die, or run &e/extract test &7again."));
+            + "&7Finding safe drop zone..."));
 
-        Location drop = findSafeRandomEntry(miningWorld);
-        p.teleport(drop);
+        findSafeRandomEntryAsync(miningWorld, true, 6, drop -> {
+            if (p.isOnline()) {
+                startRaidSession(p, true, drop);
+                p.teleport(drop);
+            }
+        });
     }
 
     private void restoreTestSnapshot(Player p, boolean teleportBack) {

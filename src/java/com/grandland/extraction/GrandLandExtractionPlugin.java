@@ -499,9 +499,8 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                     p.sendMessage(color("&8[&6Extraction&8] &aEntered &e" + inside.label + "&a! Hold position for &e"
                         + extractChannelSeconds + "s &ato extract!"));
                     p.playSound(p.getLocation(), Sound.BLOCK_BEACON_ACTIVATE, 0.8f, 1.2f);
-                    // Extraction ambush tension! (Spawns 2 hostiles so you must fight & hold the extract)
+                    // Light extraction ambush tension (1 guard, 30% default chance)
                     if (hostileSpawnerEnabled && rng.nextDouble() < extractionAmbushChance) {
-                        spawnThemeThreatNear(p, true);
                         spawnThemeThreatNear(p, true);
                     }
                 } else {

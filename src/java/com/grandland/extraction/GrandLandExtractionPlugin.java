@@ -6,11 +6,14 @@ import org.bukkit.Difficulty;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.WorldBorder;
+import org.bukkit.block.Barrel;
 import org.bukkit.block.Block;
+import org.bukkit.block.Chest;
 import org.bukkit.boss.BarColor;
 import org.bukkit.boss.BarStyle;
 import org.bukkit.boss.BossBar;
@@ -28,17 +31,29 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerPortalEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.EnchantmentStorageMeta;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataContainer;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
@@ -85,7 +100,21 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private final Random rng = new Random();
     private File stateFile;
     private File snapshotsFile;
+    private NamespacedKey keyTierPdc;
+    private NamespacedKey keyUsesPdc;
     private final Map<UUID, TestSnapshot> testSnapshots = new HashMap<>();
+
+    // Loot Caches & Locked Vaults Config
+    private boolean lootEnabled;
+    private int lootCacheCount;
+    private int vaultCountPerTier;
+    private double cacheKeyChance;
+    private double mobKeyDropChance;
+    private double bossKeyDropChance;
+
+    // Active Vaults & Caches for current reset (locKey -> VaultRecord / CacheCoords)
+    private final Map<String, VaultRecord> activeVaults = new LinkedHashMap<>();
+    private final List<int[]> activeCaches = new ArrayList<>();
 
     // Config
     private String worldName;
@@ -140,6 +169,8 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         saveDefaultConfig();
         this.stateFile = new File(getDataFolder(), "state.yml");
         this.snapshotsFile = new File(getDataFolder(), "test-snapshots.yml");
+        this.keyTierPdc = new NamespacedKey(this, "extract_key_tier");
+        this.keyUsesPdc = new NamespacedKey(this, "extract_key_uses");
         loadSettings();
         loadState();
         loadTestSnapshots();
@@ -155,6 +186,10 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             applyWorldSettings();
             if (activeZones.isEmpty()) {
                 generateRandomZones();
+                spawnRaidLootStructures();
+                saveState();
+            } else if (lootEnabled && activeVaults.isEmpty()) {
+                spawnRaidLootStructures();
                 saveState();
             }
             // Attach sessions to any players already inside mining_world on reload
@@ -232,6 +267,13 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         this.oreBonusEnabled = getConfig().getBoolean("ore-bonus.enabled", true);
         this.baseOreMultiplier = Math.max(1.0, getConfig().getDouble("ore-bonus.base-multiplier", 2.0));
         this.rareDropChance = Math.max(0.0, getConfig().getDouble("ore-bonus.rare-drop-chance", 0.08));
+
+        this.lootEnabled = getConfig().getBoolean("raid-loot.enabled", true);
+        this.lootCacheCount = Math.max(0, getConfig().getInt("raid-loot.cache-count", 16));
+        this.vaultCountPerTier = Math.max(0, getConfig().getInt("raid-loot.vaults-per-tier", 2));
+        this.cacheKeyChance = Math.max(0.0, getConfig().getDouble("raid-loot.cache-key-chance", 0.20));
+        this.mobKeyDropChance = Math.max(0.0, getConfig().getDouble("raid-loot.mob-key-chance", 0.06));
+        this.bossKeyDropChance = Math.max(0.0, getConfig().getDouble("raid-loot.boss-key-chance", 0.25));
         rareDrops.clear();
         for (String spec : getConfig().getStringList("ore-bonus.rare-drops")) {
             String[] parts = spec.split(":");
@@ -339,6 +381,30 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 if (p.getLocation().distanceSquared(new Location(w, z.x, p.getLocation().getY(), z.z)) <= 64.0 * 64.0) {
                     spawnZoneParticles(w, z);
                     break;
+                }
+            }
+        }
+
+        // Subtle glowing aura on nearby Locked Vaults & Loot Caches (within 24 blocks)
+        if (lootEnabled) {
+            for (VaultRecord v : activeVaults.values()) {
+                if (v.unlocked) continue;
+                Location vLoc = new Location(w, v.x + 0.5, v.y + 1.1, v.z + 0.5);
+                for (Player p : players) {
+                    if (p.getLocation().distanceSquared(vLoc) <= 28.0 * 28.0) {
+                        w.spawnParticle(v.tier.equals("marked") ? Particle.PORTAL : Particle.SOUL_FIRE_FLAME,
+                            vLoc, 6, 0.35, 0.4, 0.35, 0.02);
+                        break;
+                    }
+                }
+            }
+            for (int[] c : activeCaches) {
+                Location cLoc = new Location(w, c[0] + 0.5, c[1] + 1.0, c[2] + 0.5);
+                for (Player p : players) {
+                    if (p.getLocation().distanceSquared(cLoc) <= 20.0 * 20.0) {
+                        w.spawnParticle(Particle.FLAME, cLoc, 2, 0.25, 0.2, 0.25, 0.01);
+                        break;
+                    }
                 }
             }
         }
@@ -810,10 +876,11 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         Bukkit.getScheduler().runTaskLater(this, () -> {
             applyWorldSettings();
             generateRandomZones();
+            spawnRaidLootStructures();
             saveState();
             if (initiator != null) {
                 initiator.sendMessage(color("&8[&6Extraction&8] &aReset complete! New theme: " + getActiveThemeName()
-                    + " &7(" + activeZones.size() + " new extraction zones generated)."));
+                    + " &7(" + activeZones.size() + " extracts, " + activeVaults.size() + " locked vaults, " + activeCaches.size() + " caches)."));
             }
         }, 120L);
     }
@@ -1111,6 +1178,51 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             return true;
         }
 
+        if (sub.equals("givekey")) {
+            if (!sender.hasPermission("grandlandextraction.admin")) {
+                sender.sendMessage(color("&cNo permission."));
+                return true;
+            }
+            if (args.length < 3) {
+                sender.sendMessage(color("&eUsage: /extract givekey <player> <armory|vault|marked>"));
+                return true;
+            }
+            Player target = Bukkit.getPlayerExact(args[1]);
+            if (target == null) {
+                sender.sendMessage(color("&cPlayer not online: " + args[1]));
+                return true;
+            }
+            String tier = args[2].toLowerCase(Locale.ROOT);
+            if (!tier.equals("armory") && !tier.equals("vault") && !tier.equals("marked")) {
+                sender.sendMessage(color("&cTier must be armory, vault, or marked."));
+                return true;
+            }
+            ItemStack key = createExtractionKey(tier, defaultUsesForTier(tier));
+            target.getInventory().addItem(key);
+            sender.sendMessage(color("&8[&6Extraction&8] &aGave " + keyDisplayName(tier) + " &ato &e" + target.getName() + "&a."));
+            target.sendMessage(color("&8[&6Extraction&8] &aReceived " + keyDisplayName(tier) + "&a!"));
+            return true;
+        }
+
+        if (sub.equals("vaults")) {
+            int locked = 0;
+            for (VaultRecord v : activeVaults.values()) {
+                if (!v.unlocked) locked++;
+            }
+            sender.sendMessage(color("&6&lRaid Vaults & Caches &7(" + getActiveWorldName() + "):"));
+            sender.sendMessage(color("&7• Locked Vaults Remaining: &e" + locked + " / " + activeVaults.size()
+                + " &8(Armory, Vault & Marked Room keys unlock them!)"));
+            sender.sendMessage(color("&7• Loot Caches Spawned: &e" + activeCaches.size()
+                + " &8(look for glowing flame/portal particles nearby!)"));
+            if (sender.hasPermission("grandlandextraction.admin")) {
+                for (VaultRecord v : activeVaults.values()) {
+                    sender.sendMessage(color("&8  [Admin] " + keyDisplayName(v.tier) + " &7@ &b" + v.x + ", " + v.y + ", " + v.z
+                        + (v.unlocked ? " &a(Unlocked)" : " &c(Locked)")));
+                }
+            }
+            return true;
+        }
+
         if (sub.equals("test")) {
             if (!(sender instanceof Player p)) {
                 sender.sendMessage("Players only.");
@@ -1225,9 +1337,10 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (args.length == 1) {
-            List<String> opts = new ArrayList<>(Arrays.asList("enter", "zones", "theme", "status"));
+            List<String> opts = new ArrayList<>(Arrays.asList("enter", "zones", "vaults", "theme", "status"));
             if (sender.hasPermission("grandlandextraction.admin")) {
                 opts.add("test");
+                opts.add("givekey");
                 opts.add("reset");
                 opts.add("reload");
             }
@@ -1236,6 +1349,357 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             return opts;
         }
         return Collections.emptyList();
+    }
+
+    // -------------------- Loot Caches, Locked Vaults & Multi-Use Keys --------------------
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onVaultInteract(PlayerInteractEvent event) {
+        if (event.getHand() != EquipmentSlot.HAND) return;
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
+        Block b = event.getClickedBlock();
+        if (b == null || !isMiningWorld(b.getWorld())) return;
+
+        VaultRecord v = activeVaults.get(vaultKey(b.getWorld().getName(), b.getX(), b.getY(), b.getZ()));
+        if (v == null || v.unlocked) return;
+
+        Player p = event.getPlayer();
+        ItemStack hand = p.getInventory().getItemInMainHand();
+        String heldTier = getKeyTier(hand);
+
+        if (heldTier == null || !heldTier.equals(v.tier)) {
+            event.setCancelled(true);
+            p.sendMessage(color("&8[&6Locked Vault&8] &cThis is a locked " + vaultDisplayName(v.tier)
+                + "&c! Requires a " + keyDisplayName(v.tier) + " &7(found in Loot Caches, raid mobs, or &e/flea&7)."));
+            p.playSound(b.getLocation(), Sound.BLOCK_CHEST_LOCKED, 0.9f, 0.8f);
+            return;
+        }
+
+        // Consume 1 use of the matching Extraction Key & unlock vault!
+        consumeKeyUse(p, hand, v.tier);
+        v.unlocked = true;
+        saveState();
+
+        if (b.getState() instanceof Chest chest) {
+            fillVaultChest(chest.getInventory(), v.tier);
+        }
+
+        p.playSound(b.getLocation(), Sound.BLOCK_IRON_DOOR_OPEN, 1.0f, 0.9f);
+        p.playSound(b.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.7f, 1.3f);
+        b.getWorld().spawnParticle(Particle.END_ROD, b.getLocation().add(0.5, 1.0, 0.5), 25, 0.5, 0.5, 0.5, 0.08);
+        p.sendMessage(color("&8[&6Vault Unlocked&8] &aUnlocked " + vaultDisplayName(v.tier)
+            + "&a! Grab the loot fast — guards are incoming!"));
+
+        // Spawn vault guard ambush!
+        if (hostileSpawnerEnabled) {
+            spawnThemeThreatNear(p, true);
+            if (v.tier.equals("marked")) {
+                spawnThemeThreatNear(p, true);
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onVaultBreak(BlockBreakEvent event) {
+        Block b = event.getBlock();
+        if (!isMiningWorld(b.getWorld())) return;
+        VaultRecord v = activeVaults.get(vaultKey(b.getWorld().getName(), b.getX(), b.getY(), b.getZ()));
+        if (v != null && !v.unlocked && !event.getPlayer().hasPermission("grandlandextraction.admin")) {
+            event.setCancelled(true);
+            event.getPlayer().sendMessage(color("&8[&6Locked Vault&8] &cLocked vaults cannot be broken — unlock with a "
+                + keyDisplayName(v.tier) + "&c!"));
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onEntityExplode(EntityExplodeEvent event) {
+        event.blockList().removeIf(this::isProtectedVaultBlock);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onBlockExplode(BlockExplodeEvent event) {
+        event.blockList().removeIf(this::isProtectedVaultBlock);
+    }
+
+    private boolean isProtectedVaultBlock(Block b) {
+        if (!isMiningWorld(b.getWorld())) return false;
+        VaultRecord v = activeVaults.get(vaultKey(b.getWorld().getName(), b.getX(), b.getY(), b.getZ()));
+        return v != null && !v.unlocked;
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onMobDeath(EntityDeathEvent event) {
+        LivingEntity entity = event.getEntity();
+        if (!lootEnabled || !isMiningWorld(entity.getWorld())) return;
+        Player killer = entity.getKiller();
+        if (killer == null) return;
+        if (testSnapshots.containsKey(killer.getUniqueId())) return; // No key farming in admin test mode
+
+        EntityType t = entity.getType();
+        boolean isBoss = (t == EntityType.WARDEN || t == EntityType.RAVAGER || t == EntityType.GHAST
+            || t == EntityType.EVOKER || t == EntityType.PIGLIN_BRUTE || t == EntityType.SHULKER);
+        double chance = isBoss ? bossKeyDropChance : mobKeyDropChance;
+        if (rng.nextDouble() < chance) {
+            String tier = rollRandomKeyTier(isBoss);
+            ItemStack key = createExtractionKey(tier, defaultUsesForTier(tier));
+            event.getDrops().add(key);
+            killer.sendMessage(color("&8[&6Extraction&8] &6Rare Drop! &aThe defeated mob dropped a " + keyDisplayName(tier)
+                + "&a! &7(Extract to keep it or sell on &e/flea&7!)"));
+            killer.playSound(killer.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.8f, 1.4f);
+        }
+    }
+
+    private void spawnRaidLootStructures() {
+        activeVaults.clear();
+        activeCaches.clear();
+        if (!lootEnabled) return;
+        World w = getMiningWorld();
+        if (w == null) return;
+
+        // 1. Spawn Locked Vaults (armory, vault, marked)
+        String[] tiers = { "armory", "vault", "marked" };
+        for (String tier : tiers) {
+            for (int i = 0; i < vaultCountPerTier; i++) {
+                Location loc = findSafeRandomEntry(w);
+                if (loc == null) continue;
+                Block base = loc.getBlock().getRelative(0, -1, 0);
+                Block chestBlock = loc.getBlock();
+                base.setType(tier.equals("marked") ? Material.GILDED_BLACKSTONE : Material.CHISELED_DEEPSLATE, false);
+                chestBlock.setType(Material.CHEST, false);
+                if (chestBlock.getState() instanceof Chest ch) {
+                    ch.getInventory().clear();
+                }
+                String k = vaultKey(w.getName(), chestBlock.getX(), chestBlock.getY(), chestBlock.getZ());
+                activeVaults.put(k, new VaultRecord(w.getName(), chestBlock.getX(), chestBlock.getY(), chestBlock.getZ(), tier, false));
+            }
+        }
+
+        // 2. Spawn Scattered Loot Caches (barrels pre-filled with raid loot & chance for Extraction Keys!)
+        for (int i = 0; i < lootCacheCount; i++) {
+            Location loc = findSafeRandomEntry(w);
+            if (loc == null) continue;
+            Block barrelBlock = loc.getBlock();
+            barrelBlock.setType(Material.BARREL, false);
+            if (barrelBlock.getState() instanceof Barrel barrel) {
+                fillLootCache(barrel.getInventory());
+            }
+            activeCaches.add(new int[]{ barrelBlock.getX(), barrelBlock.getY(), barrelBlock.getZ() });
+        }
+    }
+
+    private void fillLootCache(Inventory inv) {
+        inv.clear();
+        int rolls = 3 + rng.nextInt(4); // 3 to 6 items
+        for (int i = 0; i < rolls; i++) {
+            ItemStack item = rollCacheItem();
+            inv.setItem(randomEmptySlot(inv), item);
+        }
+        if (rng.nextDouble() < cacheKeyChance) {
+            String tier = rollRandomKeyTier(false);
+            inv.setItem(randomEmptySlot(inv), createExtractionKey(tier, defaultUsesForTier(tier)));
+        }
+    }
+
+    private void fillVaultChest(Inventory inv, String tier) {
+        inv.clear();
+        int rolls = tier.equals("marked") ? (6 + rng.nextInt(3)) : (4 + rng.nextInt(3));
+        for (int i = 0; i < rolls; i++) {
+            ItemStack item = rollVaultItem(tier);
+            inv.setItem(randomEmptySlot(inv), item);
+        }
+    }
+
+    private int randomEmptySlot(Inventory inv) {
+        for (int attempt = 0; attempt < 20; attempt++) {
+            int s = rng.nextInt(inv.getSize());
+            if (inv.getItem(s) == null) return s;
+        }
+        return Math.max(0, inv.firstEmpty());
+    }
+
+    private ItemStack rollCacheItem() {
+        int r = rng.nextInt(12);
+        return switch (r) {
+            case 0 -> makeEnchantedGear(Material.DIAMOND_SWORD, 1, 2);
+            case 1 -> makeEnchantedGear(Material.DIAMOND_PICKAXE, 1, 2);
+            case 2 -> makeEnchantedGear(Material.IRON_CHESTPLATE, 2, 3);
+            case 3 -> makeEnchantedGear(Material.BOW, 1, 2);
+            case 4 -> makeRandomEnchantedBook(false);
+            case 5 -> new ItemStack(Material.GOLDEN_APPLE, 1 + rng.nextInt(3));
+            case 6 -> new ItemStack(Material.DIAMOND, 2 + rng.nextInt(5));
+            case 7 -> new ItemStack(Material.EMERALD, 3 + rng.nextInt(6));
+            case 8 -> new ItemStack(Material.EXPERIENCE_BOTTLE, 4 + rng.nextInt(8));
+            case 9 -> new ItemStack(Material.ENDER_PEARL, 2 + rng.nextInt(4));
+            case 10 -> new ItemStack(Material.GOLD_INGOT, 4 + rng.nextInt(8));
+            default -> new ItemStack(Material.IRON_INGOT, 6 + rng.nextInt(10));
+        };
+    }
+
+    private ItemStack rollVaultItem(String tier) {
+        if (tier.equals("armory")) {
+            int r = rng.nextInt(8);
+            return switch (r) {
+                case 0 -> makeEnchantedGear(Material.DIAMOND_SWORD, 2, 4);
+                case 1 -> makeEnchantedGear(Material.DIAMOND_AXE, 2, 3);
+                case 2 -> makeEnchantedGear(Material.DIAMOND_HELMET, 2, 3);
+                case 3 -> makeEnchantedGear(Material.DIAMOND_CHESTPLATE, 2, 4);
+                case 4 -> makeEnchantedGear(Material.DIAMOND_LEGGINGS, 2, 3);
+                case 5 -> makeEnchantedGear(Material.DIAMOND_BOOTS, 2, 3);
+                case 6 -> makeEnchantedGear(Material.BOW, 2, 4);
+                default -> new ItemStack(Material.GOLDEN_APPLE, 3 + rng.nextInt(4));
+            };
+        }
+        if (tier.equals("vault")) {
+            int r = rng.nextInt(7);
+            return switch (r) {
+                case 0, 1 -> makeRandomEnchantedBook(true);
+                case 2 -> new ItemStack(Material.DIAMOND, 6 + rng.nextInt(10));
+                case 3 -> new ItemStack(Material.EMERALD, 8 + rng.nextInt(12));
+                case 4 -> new ItemStack(Material.ANCIENT_DEBRIS, 1 + rng.nextInt(2));
+                case 5 -> new ItemStack(Material.TOTEM_OF_UNDYING, 1);
+                default -> new ItemStack(Material.EXPERIENCE_BOTTLE, 12 + rng.nextInt(16));
+            };
+        }
+        // Marked Room (top-tier Tarkov loot!)
+        int r = rng.nextInt(9);
+        return switch (r) {
+            case 0 -> makeEnchantedGear(Material.NETHERITE_SWORD, 3, 5);
+            case 1 -> makeEnchantedGear(Material.NETHERITE_PICKAXE, 3, 4);
+            case 2 -> makeEnchantedGear(Material.NETHERITE_CHESTPLATE, 3, 4);
+            case 3, 4 -> makeRandomEnchantedBook(true);
+            case 5 -> new ItemStack(Material.ANCIENT_DEBRIS, 2 + rng.nextInt(3));
+            case 6 -> new ItemStack(Material.SHULKER_SHELL, 2 + rng.nextInt(3));
+            case 7 -> new ItemStack(Material.ENCHANTED_GOLDEN_APPLE, 1);
+            default -> new ItemStack(Material.TOTEM_OF_UNDYING, 1);
+        };
+    }
+
+    private ItemStack makeEnchantedGear(Material mat, int minEnch, int maxEnch) {
+        ItemStack it = new ItemStack(mat);
+        List<Enchantment> valid = new ArrayList<>();
+        for (Enchantment e : Enchantment.values()) {
+            if (e != null && !e.isCursed() && e.canEnchantItem(it)) {
+                valid.add(e);
+            }
+        }
+        Collections.shuffle(valid, rng);
+        int count = Math.min(valid.size(), minEnch + rng.nextInt(Math.max(1, maxEnch - minEnch + 1)));
+        for (int i = 0; i < count; i++) {
+            Enchantment e = valid.get(i);
+            int lvl = Math.max(1, Math.min(e.getMaxLevel(), 1 + rng.nextInt(e.getMaxLevel())));
+            it.addUnsafeEnchantment(e, lvl);
+        }
+        return it;
+    }
+
+    private ItemStack makeRandomEnchantedBook(boolean highTier) {
+        ItemStack book = new ItemStack(Material.ENCHANTED_BOOK);
+        EnchantmentStorageMeta meta = (EnchantmentStorageMeta) book.getItemMeta();
+        if (meta != null) {
+            Enchantment[] pool = highTier
+                ? new Enchantment[]{
+                    Enchantment.MENDING, Enchantment.LOOT_BONUS_BLOCKS, Enchantment.DAMAGE_ALL,
+                    Enchantment.PROTECTION_ENVIRONMENTAL, Enchantment.DIG_SPEED, Enchantment.DURABILITY,
+                    Enchantment.LOOT_BONUS_MOBS, Enchantment.SILK_TOUCH, Enchantment.ARROW_INFINITE
+                }
+                : new Enchantment[]{
+                    Enchantment.DURABILITY, Enchantment.DIG_SPEED, Enchantment.DAMAGE_ALL,
+                    Enchantment.PROTECTION_ENVIRONMENTAL, Enchantment.ARROW_DAMAGE, Enchantment.LURE,
+                    Enchantment.DEPTH_STRIDER, Enchantment.PROTECTION_FALL
+                };
+            Enchantment chosen = pool[rng.nextInt(pool.length)];
+            int lvl = highTier ? chosen.getMaxLevel() : Math.max(1, 1 + rng.nextInt(chosen.getMaxLevel()));
+            meta.addStoredEnchant(chosen, lvl, true);
+            book.setItemMeta(meta);
+        }
+        return book;
+    }
+
+    private String rollRandomKeyTier(boolean boss) {
+        double r = rng.nextDouble();
+        if (boss) {
+            if (r < 0.35) return "marked";
+            if (r < 0.70) return "vault";
+            return "armory";
+        }
+        if (r < 0.15) return "marked";
+        if (r < 0.50) return "vault";
+        return "armory";
+    }
+
+    private static int defaultUsesForTier(String tier) {
+        return tier.equals("marked") ? 2 : 3;
+    }
+
+    private static String keyDisplayName(String tier) {
+        return switch (tier) {
+            case "marked" -> "&5&lMarked Room Key";
+            case "vault" -> "&b&lVault Key";
+            default -> "&e&lArmory Key";
+        };
+    }
+
+    private static String vaultDisplayName(String tier) {
+        return switch (tier) {
+            case "marked" -> "&5&lMarked Room Vault";
+            case "vault" -> "&b&lHigh-Value Vault";
+            default -> "&e&lArmory Vault";
+        };
+    }
+
+    private ItemStack createExtractionKey(String tier, int uses) {
+        ItemStack key = new ItemStack(Material.TRIPWIRE_HOOK);
+        ItemMeta meta = key.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName(color(keyDisplayName(tier)));
+            meta.setLore(Arrays.asList(
+                color("&7Unlocks a " + vaultDisplayName(tier) + " &7inside Extraction Raids."),
+                color("&eUses Remaining: &f" + uses + " / " + defaultUsesForTier(tier)),
+                color("&8Tradeable on /flea — Risky to bring into a raid!")
+            ));
+            meta.addEnchant(Enchantment.DURABILITY, 1, true);
+            meta.addItemFlags(ItemFlag.HIDE_ENCHANTS);
+            PersistentDataContainer pdc = meta.getPersistentDataContainer();
+            pdc.set(keyTierPdc, PersistentDataType.STRING, tier);
+            pdc.set(keyUsesPdc, PersistentDataType.INTEGER, uses);
+            key.setItemMeta(meta);
+        }
+        return key;
+    }
+
+    private String getKeyTier(ItemStack item) {
+        if (item == null || item.getType() != Material.TRIPWIRE_HOOK || !item.hasItemMeta()) return null;
+        ItemMeta meta = item.getItemMeta();
+        if (meta == null) return null;
+        return meta.getPersistentDataContainer().get(keyTierPdc, PersistentDataType.STRING);
+    }
+
+    private void consumeKeyUse(Player p, ItemStack hand, String tier) {
+        ItemMeta meta = hand.getItemMeta();
+        if (meta == null) return;
+        Integer usesObj = meta.getPersistentDataContainer().get(keyUsesPdc, PersistentDataType.INTEGER);
+        int uses = (usesObj != null ? usesObj : 1) - 1;
+        if (uses <= 0) {
+            if (hand.getAmount() > 1) {
+                hand.setAmount(hand.getAmount() - 1);
+            } else {
+                p.getInventory().setItemInMainHand(null);
+            }
+            p.sendMessage(color("&8[&6Extraction&8] &eYour " + keyDisplayName(tier) + " &ebroke on its final use!"));
+            p.playSound(p.getLocation(), Sound.ENTITY_ITEM_BREAK, 0.8f, 1.0f);
+        } else {
+            ItemStack updated = createExtractionKey(tier, uses);
+            if (hand.getAmount() > 1) {
+                hand.setAmount(hand.getAmount() - 1);
+                p.getInventory().addItem(updated);
+            } else {
+                p.getInventory().setItemInMainHand(updated);
+            }
+        }
+    }
+
+    private static String vaultKey(String world, int x, int y, int z) {
+        return world + "_" + x + "_" + y + "_" + z;
     }
 
     // -------------------- Admin Safe Test Raid Snapshots --------------------
@@ -1379,6 +1843,21 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 ));
             }
         }
+        activeVaults.clear();
+        ConfigurationSection vSec = yml.getConfigurationSection("vaults");
+        if (vSec != null) {
+            for (String key : vSec.getKeys(false)) {
+                ConfigurationSection c = vSec.getConfigurationSection(key);
+                if (c == null) continue;
+                VaultRecord v = new VaultRecord(
+                    c.getString("world", worldName),
+                    c.getInt("x"), c.getInt("y"), c.getInt("z"),
+                    c.getString("tier", "armory"),
+                    c.getBoolean("unlocked", false)
+                );
+                activeVaults.put(vaultKey(v.world, v.x, v.y, v.z), v);
+            }
+        }
     }
 
     private void saveState() {
@@ -1391,6 +1870,16 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             yml.set(base + "label", z.label);
             yml.set(base + "x", z.x);
             yml.set(base + "z", z.z);
+        }
+        int vi = 0;
+        for (VaultRecord v : activeVaults.values()) {
+            String base = "vaults.v" + (vi++) + ".";
+            yml.set(base + "world", v.world);
+            yml.set(base + "x", v.x);
+            yml.set(base + "y", v.y);
+            yml.set(base + "z", v.z);
+            yml.set(base + "tier", v.tier);
+            yml.set(base + "unlocked", v.unlocked);
         }
         try {
             if (!getDataFolder().exists()) getDataFolder().mkdirs();
@@ -1450,6 +1939,22 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             this.label = label;
             this.x = x;
             this.z = z;
+        }
+    }
+
+    private static final class VaultRecord {
+        final String world;
+        final int x, y, z;
+        final String tier;
+        boolean unlocked;
+
+        VaultRecord(String world, int x, int y, int z, String tier, boolean unlocked) {
+            this.world = world;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.tier = tier;
+            this.unlocked = unlocked;
         }
     }
 

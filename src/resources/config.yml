@@ -95,6 +95,15 @@ ore-bonus:
     - "GOLD_INGOT:4"
     - "EXPERIENCE_BOTTLE:4"
 
+# Raid Loot Caches, Locked Vaults & Multi-Use Extraction Keys (tradeable on /flea!)
+raid-loot:
+  enabled: true
+  cache-count: 16
+  vaults-per-tier: 2
+  cache-key-chance: 0.20
+  mob-key-chance: 0.06
+  boss-key-chance: 0.25
+
 # =====================================================================
 # Rotating Reset Themes — a new theme (and dimension/weather!) rotates every 24h!
 # time: -1 (normal day/night), 13000 (dusk), 18000 (midnight)

@@ -1,0 +1,140 @@
+# =====================================================================
+# GrandLandExtraction Configuration (Fully Customizable!)
+# Edit any values below and run /extract reload to apply live.
+# =====================================================================
+
+# Target Multiverse world name for the Extraction Mining World
+world: "mining_world"
+
+# Where players are sent when they successfully extract (or get evacuated on reset)
+exit-world: "world"
+exit-use-world-spawn: true
+
+# Playable raid radius around (0, 0) in blocks (sets world border automatically)
+world-border-radius: 750
+
+# Full PvPvE (true = players can fight & loot each other; false = PvE only)
+pvp-enabled: true
+
+# Disable Item Insurance / keepInventory inside mining_world (true = true Tarkov stakes!)
+disable-keep-inventory: true
+
+# Lock-in timer (seconds) after entering before Extraction Zones will accept you (900 = 15 minutes)
+lock-in-seconds: 900
+
+# How many seconds you must hold inside an Extraction Zone to extract
+extract-channel-seconds: 10
+
+# Extraction Zone settings (randomly spawned every reset!)
+extraction-zones:
+  count: 4
+  radius: 5.5
+  min-distance-from-center: 200
+  max-distance-from-center: 650
+
+# Commands blocked while inside the Extraction Mining World (lowercase, without leading /)
+blocked-commands:
+  - home
+  - homes
+  - sethome
+  - spawn
+  - warp
+  - warps
+  - tpa
+  - tpahere
+  - tpaccept
+  - back
+  - echest
+  - enderchest
+  - ender
+  - suicide
+  - kill
+  - mv
+  - mvtp
+  - lobby
+
+# Automatic daily world reset & theme rotation (server local time, 24h HH:mm)
+auto-reset:
+  enabled: true
+  time: "03:00"
+  warning-minutes: [10, 5, 1]
+  # Console command executed to regenerate the world with a fresh random seed
+  regen-command: "mv regen mining_world --seed"
+
+# Hostile threat spawner (periodically spawns big threats near players in mining_world)
+hostile-spawner:
+  enabled: true
+  interval-seconds: 45
+  spawn-chance-per-player: 0.65
+  min-distance: 18
+  max-distance: 34
+  max-nearby-hostiles: 14
+  # Extra spawn boost when a player is actively channeling an extraction!
+  extraction-ambush-chance: 0.55
+
+# Bonus ore drop multiplier (applies to natural ores broken without Silk Touch)
+ore-bonus:
+  enabled: true
+  base-multiplier: 2.0
+  # Rare bonus drop chance per diamond/emerald/debris ore mined (0.08 = 8%)
+  rare-drop-chance: 0.08
+  rare-drops:
+    - "ANCIENT_DEBRIS:1"
+    - "DIAMOND:2"
+    - "EMERALD:2"
+    - "GOLD_INGOT:3"
+    - "EXPERIENCE_BOTTLE:4"
+
+# =====================================================================
+# Rotating Reset Themes — a new theme is chosen on every reset!
+# You can add, remove, or edit themes freely and run /extract reload.
+# =====================================================================
+themes:
+  infernal_rift:
+    name: "&c&lInfernal Rift"
+    description: "Ghasts, Blazes & Wither Skeletons stalk the mines — 2.5x Diamond & Gold!"
+    health-multiplier: 1.5
+    damage-multiplier: 1.4
+    ore-multiplier: 2.5
+    mobs:
+      - GHAST
+      - BLAZE
+      - WITHER_SKELETON
+      - PIGLIN_BRUTE
+      - MAGMA_CUBE
+  ravager_siege:
+    name: "&4&lRavager Siege"
+    description: "Ravagers & Illager raid squads patrol the surface and caves — 2.2x Ores!"
+    health-multiplier: 1.6
+    damage-multiplier: 1.5
+    ore-multiplier: 2.2
+    mobs:
+      - RAVAGER
+      - VINDICATOR
+      - EVOKER
+      - PILLAGER
+      - WITCH
+  deep_dark_hunt:
+    name: "&5&lDeep Dark Hunt"
+    description: "Shriekers, Cave Spiders, Charged Creepers & Wardens — 3.0x Ores!"
+    health-multiplier: 1.8
+    damage-multiplier: 1.6
+    ore-multiplier: 3.0
+    mobs:
+      - WARDEN
+      - CAVE_SPIDER
+      - CREEPER
+      - ENDERMAN
+      - PHANTOM
+  storm_of_skies:
+    name: "&b&lBreeze & Phantom Storm"
+    description: "Ghasts, Breezes, Phantoms & Strays rain from above — 2.2x Ores!"
+    health-multiplier: 1.4
+    damage-multiplier: 1.4
+    ore-multiplier: 2.2
+    mobs:
+      - GHAST
+      - BREEZE
+      - PHANTOM
+      - STRAY
+      - SKELETON

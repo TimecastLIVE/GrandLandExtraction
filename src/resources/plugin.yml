@@ -1,0 +1,22 @@
+name: GrandLandExtraction
+version: 1.0.0
+main: com.grandland.extraction.GrandLandExtractionPlugin
+api-version: '1.21'
+softdepend:
+  - Multiverse-Core
+  - Vault
+  - ItemInsurance
+description: Tarkov-style PvPvE Extraction Mining World with lock-in timers, random extraction zones, rotating hostile themes, and 24h auto-resets
+author: GrandLand
+commands:
+  extract:
+    description: Enter or manage the Grand Land Extraction Mining World
+    usage: /extract [enter|status|zones|theme|reset|reload]
+    aliases: [extraction, raid, miningworld]
+permissions:
+  grandlandextraction.use:
+    description: Allows entering the Extraction Mining World
+    default: false
+  grandlandextraction.admin:
+    description: Allows triggering resets, reloading config, and bypassing restrictions
+    default: op

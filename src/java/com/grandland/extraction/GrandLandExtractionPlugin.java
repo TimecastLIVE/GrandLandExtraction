@@ -1,0 +1,1024 @@
+package com.grandland.extraction;
+
+import org.bukkit.Bukkit;
+import org.bukkit.ChatColor;
+import org.bukkit.Difficulty;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
+import org.bukkit.World;
+import org.bukkit.WorldBorder;
+import org.bukkit.block.Block;
+import org.bukkit.boss.BarColor;
+import org.bukkit.boss.BarStyle;
+import org.bukkit.boss.BossBar;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.TabCompleter;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Monster;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.entity.CreatureSpawnEvent;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
+import org.bukkit.event.player.PlayerCommandPreprocessEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.io.File;
+import java.io.IOException;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+import java.util.UUID;
+
+public final class GrandLandExtractionPlugin extends JavaPlugin implements Listener, TabCompleter {
+
+    private static final Set<Material> NATURAL_ORES = EnumSet.of(
+        Material.COAL_ORE, Material.DEEPSLATE_COAL_ORE,
+        Material.IRON_ORE, Material.DEEPSLATE_IRON_ORE,
+        Material.COPPER_ORE, Material.DEEPSLATE_COPPER_ORE,
+        Material.GOLD_ORE, Material.DEEPSLATE_GOLD_ORE,
+        Material.REDSTONE_ORE, Material.DEEPSLATE_REDSTONE_ORE,
+        Material.LAPIS_ORE, Material.DEEPSLATE_LAPIS_ORE,
+        Material.DIAMOND_ORE, Material.DEEPSLATE_DIAMOND_ORE,
+        Material.EMERALD_ORE, Material.DEEPSLATE_EMERALD_ORE,
+        Material.NETHER_GOLD_ORE, Material.NETHER_QUARTZ_ORE,
+        Material.ANCIENT_DEBRIS
+    );
+
+    private static final Set<Material> HIGH_TIER_ORES = EnumSet.of(
+        Material.DIAMOND_ORE, Material.DEEPSLATE_DIAMOND_ORE,
+        Material.EMERALD_ORE, Material.DEEPSLATE_EMERALD_ORE,
+        Material.ANCIENT_DEBRIS
+    );
+
+    private final Random rng = new Random();
+    private File stateFile;
+
+    // Config
+    private String worldName;
+    private String exitWorldName;
+    private boolean exitUseWorldSpawn;
+    private double worldBorderRadius;
+    private boolean pvpEnabled;
+    private boolean disableKeepInventory;
+    private int lockInSeconds;
+    private int extractChannelSeconds;
+    private int zoneCount;
+    private double zoneRadius;
+    private int zoneMinDist;
+    private int zoneMaxDist;
+    private final Set<String> blockedCommands = new HashSet<>();
+
+    private boolean autoResetEnabled;
+    private LocalTime autoResetTime;
+    private final Set<Integer> resetWarningMinutes = new HashSet<>();
+    private String regenCommand;
+
+    private boolean hostileSpawnerEnabled;
+    private int hostileIntervalSeconds;
+    private double hostileSpawnChance;
+    private int hostileMinDist;
+    private int hostileMaxDist;
+    private int hostileMaxNearby;
+    private double extractionAmbushChance;
+
+    private boolean oreBonusEnabled;
+    private double baseOreMultiplier;
+    private double rareDropChance;
+    private final List<ItemStack> rareDrops = new ArrayList<>();
+
+    private final Map<String, Theme> themes = new LinkedHashMap<>();
+
+    // Persistent Runtime State
+    private String activeThemeId;
+    private final List<Zone> activeZones = new ArrayList<>();
+    private String lastResetDate = "";
+    private final Set<Integer> warningsSentToday = new HashSet<>();
+
+    // Per-Player Raid State
+    private final Map<UUID, RaidSession> sessions = new HashMap<>();
+    private int hostileTickCounter = 0;
+
+    @Override
+    public void onEnable() {
+        saveDefaultConfig();
+        this.stateFile = new File(getDataFolder(), "state.yml");
+        loadSettings();
+        loadState();
+
+        getServer().getPluginManager().registerEvents(this, this);
+        if (getCommand("extract") != null) {
+            getCommand("extract").setExecutor(this);
+            getCommand("extract").setTabCompleter(this);
+        }
+
+        // Apply world settings & ensure zones exist once worlds are ready
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            applyWorldSettings();
+            if (activeZones.isEmpty()) {
+                generateRandomZones();
+                saveState();
+            }
+            // Attach sessions to any players already inside mining_world on reload
+            World w = getMiningWorld();
+            if (w != null) {
+                for (Player p : w.getPlayers()) {
+                    startRaidSession(p, false);
+                }
+            }
+        }, 40L);
+
+        // 1-second main loop: HUD, extraction zone channeling, particles, reset clock, hostile spawner
+        Bukkit.getScheduler().runTaskTimer(this, this::tickOneSecond, 20L, 20L);
+
+        getLogger().info("GrandLandExtraction v" + getDescription().getVersion()
+            + " enabled for world '" + worldName + "' (theme: " + getActiveThemeName() + ").");
+    }
+
+    @Override
+    public void onDisable() {
+        for (RaidSession s : sessions.values()) {
+            if (s.bossBar != null) s.bossBar.removeAll();
+        }
+        sessions.clear();
+        saveState();
+    }
+
+    private void loadSettings() {
+        reloadConfig();
+        this.worldName = getConfig().getString("world", "mining_world").trim();
+        this.exitWorldName = getConfig().getString("exit-world", "world").trim();
+        this.exitUseWorldSpawn = getConfig().getBoolean("exit-use-world-spawn", true);
+        this.worldBorderRadius = Math.max(100.0, getConfig().getDouble("world-border-radius", 750.0));
+        this.pvpEnabled = getConfig().getBoolean("pvp-enabled", true);
+        this.disableKeepInventory = getConfig().getBoolean("disable-keep-inventory", true);
+        this.lockInSeconds = Math.max(0, getConfig().getInt("lock-in-seconds", 900));
+        this.extractChannelSeconds = Math.max(3, getConfig().getInt("extract-channel-seconds", 10));
+
+        this.zoneCount = Math.max(1, getConfig().getInt("extraction-zones.count", 4));
+        this.zoneRadius = Math.max(2.5, getConfig().getDouble("extraction-zones.radius", 5.5));
+        this.zoneMinDist = Math.max(50, getConfig().getInt("extraction-zones.min-distance-from-center", 200));
+        this.zoneMaxDist = Math.max(zoneMinDist + 50, getConfig().getInt("extraction-zones.max-distance-from-center", 650));
+
+        blockedCommands.clear();
+        for (String cmd : getConfig().getStringList("blocked-commands")) {
+            if (cmd != null && !cmd.trim().isEmpty()) {
+                blockedCommands.add(cmd.trim().toLowerCase(Locale.ROOT));
+            }
+        }
+
+        this.autoResetEnabled = getConfig().getBoolean("auto-reset.enabled", true);
+        String timeStr = getConfig().getString("auto-reset.time", "03:00").trim();
+        try {
+            this.autoResetTime = LocalTime.parse(timeStr, DateTimeFormatter.ofPattern("H:mm"));
+        } catch (Exception e) {
+            this.autoResetTime = LocalTime.of(3, 0);
+        }
+        resetWarningMinutes.clear();
+        for (int m : getConfig().getIntegerList("auto-reset.warning-minutes")) {
+            if (m > 0) resetWarningMinutes.add(m);
+        }
+        this.regenCommand = getConfig().getString("auto-reset.regen-command", "mv regen mining_world --seed").trim();
+
+        this.hostileSpawnerEnabled = getConfig().getBoolean("hostile-spawner.enabled", true);
+        this.hostileIntervalSeconds = Math.max(10, getConfig().getInt("hostile-spawner.interval-seconds", 45));
+        this.hostileSpawnChance = getConfig().getDouble("hostile-spawner.spawn-chance-per-player", 0.65);
+        this.hostileMinDist = Math.max(8, getConfig().getInt("hostile-spawner.min-distance", 18));
+        this.hostileMaxDist = Math.max(hostileMinDist + 4, getConfig().getInt("hostile-spawner.max-distance", 34));
+        this.hostileMaxNearby = Math.max(2, getConfig().getInt("hostile-spawner.max-nearby-hostiles", 14));
+        this.extractionAmbushChance = getConfig().getDouble("hostile-spawner.extraction-ambush-chance", 0.55);
+
+        this.oreBonusEnabled = getConfig().getBoolean("ore-bonus.enabled", true);
+        this.baseOreMultiplier = Math.max(1.0, getConfig().getDouble("ore-bonus.base-multiplier", 2.0));
+        this.rareDropChance = Math.max(0.0, getConfig().getDouble("ore-bonus.rare-drop-chance", 0.08));
+        rareDrops.clear();
+        for (String spec : getConfig().getStringList("ore-bonus.rare-drops")) {
+            String[] parts = spec.split(":");
+            try {
+                Material mat = Material.valueOf(parts[0].trim().toUpperCase(Locale.ROOT));
+                int amt = parts.length > 1 ? Math.max(1, Integer.parseInt(parts[1].trim())) : 1;
+                rareDrops.add(new ItemStack(mat, amt));
+            } catch (Exception ignored) {
+            }
+        }
+
+        themes.clear();
+        ConfigurationSection tSec = getConfig().getConfigurationSection("themes");
+        if (tSec != null) {
+            for (String id : tSec.getKeys(false)) {
+                ConfigurationSection c = tSec.getConfigurationSection(id);
+                if (c == null) continue;
+                Theme t = new Theme();
+                t.id = id;
+                t.displayName = c.getString("name", "&c" + id);
+                t.description = c.getString("description", "Hostile extraction zone.");
+                t.healthMultiplier = Math.max(1.0, c.getDouble("health-multiplier", 1.5));
+                t.damageMultiplier = Math.max(1.0, c.getDouble("damage-multiplier", 1.4));
+                t.oreMultiplier = Math.max(1.0, c.getDouble("ore-multiplier", baseOreMultiplier));
+                t.mobs = new ArrayList<>();
+                for (String m : c.getStringList("mobs")) {
+                    if (m != null && !m.trim().isEmpty()) {
+                        t.mobs.add(m.trim().toUpperCase(Locale.ROOT));
+                    }
+                }
+                themes.put(id, t);
+            }
+        }
+
+        if (activeThemeId == null || !themes.containsKey(activeThemeId)) {
+            pickNextTheme();
+        }
+    }
+
+    private void applyWorldSettings() {
+        World w = getMiningWorld();
+        if (w == null) return;
+        w.setPVP(pvpEnabled);
+        w.setDifficulty(Difficulty.HARD);
+        WorldBorder border = w.getWorldBorder();
+        border.setCenter(0.0, 0.0);
+        border.setSize(worldBorderRadius * 2.0);
+    }
+
+    // -------------------- Main 1-Second Loop --------------------
+
+    private void tickOneSecond() {
+        World w = getMiningWorld();
+        if (w == null) return;
+
+        // 1. Auto-reset schedule check
+        checkAutoReset();
+
+        // 2. Render extraction zone beacon particles for nearby players
+        List<Player> players = w.getPlayers();
+        if (players.isEmpty()) return;
+
+        for (Zone z : activeZones) {
+            for (Player p : players) {
+                if (p.getLocation().distanceSquared(new Location(w, z.x, p.getLocation().getY(), z.z)) <= 64.0 * 64.0) {
+                    spawnZoneParticles(w, z);
+                    break;
+                }
+            }
+        }
+
+        // 3. Update each player's raid HUD & extraction channel
+        long now = System.currentTimeMillis();
+        for (Player p : new ArrayList<>(players)) {
+            RaidSession s = sessions.get(p.getUniqueId());
+            if (s == null) {
+                s = startRaidSession(p, false);
+            }
+            if (p.isDead() || p.getGameMode() == GameMode.SPECTATOR) continue;
+
+            long elapsedSec = (now - s.enteredAtMs) / 1000L;
+            long lockRemaining = Math.max(0L, lockInSeconds - elapsedSec);
+            Zone nearest = findNearestZone(p.getLocation());
+
+            // Check if player is standing inside an Extraction Zone
+            Zone inside = findZoneContaining(p.getLocation());
+            if (inside != null) {
+                if (lockRemaining > 0) {
+                    s.channelingZone = null;
+                    s.channelSeconds = 0;
+                    updateBossBar(p, s, "&cEXTRACTION LOCKED &7(" + formatDuration(lockRemaining) + " remaining)",
+                        Math.max(0.0, Math.min(1.0, (double) elapsedSec / Math.max(1, lockInSeconds))), BarColor.RED);
+                } else {
+                    if (s.channelingZone != inside) {
+                        s.channelingZone = inside;
+                        s.channelSeconds = 0;
+                        p.sendMessage(color("&8[&6Extraction&8] &aEntered &e" + inside.label + "&a! Hold position for &e"
+                            + extractChannelSeconds + "s &ato extract!"));
+                        p.playSound(p.getLocation(), Sound.BLOCK_BEACON_ACTIVATE, 0.8f, 1.2f);
+                        // Extraction ambush tension!
+                        if (hostileSpawnerEnabled && rng.nextDouble() < extractionAmbushChance) {
+                            spawnThemeThreatNear(p, true);
+                        }
+                    } else {
+                        s.channelSeconds++;
+                    }
+
+                    int left = Math.max(0, extractChannelSeconds - s.channelSeconds);
+                    double progress = Math.min(1.0, (double) s.channelSeconds / extractChannelSeconds);
+                    updateBossBar(p, s, "&a&lEXTRACTING (" + inside.label + ") &e— Hold for " + left + "s!", progress, BarColor.GREEN);
+                    p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.5f, 1.0f + (float) (progress * 0.8));
+
+                    if (s.channelSeconds >= extractChannelSeconds) {
+                        completeExtraction(p, inside);
+                        continue;
+                    }
+                }
+            } else {
+                if (s.channelingZone != null) {
+                    p.sendMessage(color("&8[&6Extraction&8] &cLeft Extraction Zone — extraction cancelled!"));
+                    s.channelingZone = null;
+                    s.channelSeconds = 0;
+                }
+
+                String dirHint = "";
+                if (nearest != null) {
+                    int dist = (int) Math.round(Math.hypot(nearest.x - p.getLocation().getX(), nearest.z - p.getLocation().getZ()));
+                    String arrow = relativeArrow(p.getLocation(), nearest.x, nearest.z);
+                    dirHint = " &8| &e" + nearest.label + " &f" + arrow + " &b" + dist + "m";
+                }
+
+                if (lockRemaining > 0) {
+                    double frac = Math.max(0.0, Math.min(1.0, (double) elapsedSec / Math.max(1, lockInSeconds)));
+                    updateBossBar(p, s, "&cLOCKED &f" + formatDuration(lockRemaining) + dirHint, frac, BarColor.RED);
+                } else {
+                    updateBossBar(p, s, "&aEXTRACTION OPEN" + dirHint, 1.0, BarColor.YELLOW);
+                }
+            }
+        }
+
+        // 4. Periodic hostile threat spawner
+        if (hostileSpawnerEnabled) {
+            hostileTickCounter++;
+            if (hostileTickCounter >= hostileIntervalSeconds) {
+                hostileTickCounter = 0;
+                for (Player p : players) {
+                    if (p.getGameMode() == GameMode.SURVIVAL && rng.nextDouble() < hostileSpawnChance) {
+                        spawnThemeThreatNear(p, false);
+                    }
+                }
+            }
+        }
+    }
+
+    private void spawnZoneParticles(World w, Zone z) {
+        int baseY = w.getHighestBlockYAt((int) z.x, (int) z.z) + 1;
+        // Glowing vertical beacon beam
+        for (int dy = 0; dy <= 28; dy += 2) {
+            w.spawnParticle(Particle.END_ROD, z.x, baseY + dy, z.z, 2, 0.25, 0.2, 0.25, 0.01);
+        }
+        // Ground perimeter ring
+        int points = 16;
+        for (int i = 0; i < points; i++) {
+            double angle = (2.0 * Math.PI * i) / points;
+            double px = z.x + Math.cos(angle) * zoneRadius;
+            double pz = z.z + Math.sin(angle) * zoneRadius;
+            int py = w.getHighestBlockYAt((int) Math.floor(px), (int) Math.floor(pz)) + 1;
+            w.spawnParticle(Particle.FLAME, px, py + 0.2, pz, 1, 0, 0, 0, 0);
+        }
+    }
+
+    private void completeExtraction(Player p, Zone zone) {
+        endRaidSession(p);
+        Location exit = getExitLocation();
+        p.teleport(exit);
+        p.playSound(p.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.9f, 1.0f);
+        p.sendMessage(color("&8&m-----------------------------------------------------"));
+        p.sendMessage(color("&a&lEXTRACTION SUCCESSFUL! &7(" + zone.label + ")"));
+        p.sendMessage(color("&fYou made it out alive with all your loot!"));
+        p.sendMessage(color("&8&m-----------------------------------------------------"));
+    }
+
+    // -------------------- World Entry, Exit, Death & Command Lock --------------------
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onWorldChange(PlayerChangedWorldEvent event) {
+        Player p = event.getPlayer();
+        boolean nowIn = isMiningWorld(p.getWorld());
+        boolean wasIn = isMiningWorld(event.getFrom());
+
+        if (nowIn && !wasIn) {
+            startRaidSession(p, true);
+        } else if (!nowIn && wasIn) {
+            endRaidSession(p);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onPlayerJoin(PlayerJoinEvent event) {
+        Player p = event.getPlayer();
+        if (isMiningWorld(p.getWorld())) {
+            startRaidSession(p, false);
+        }
+    }
+
+    @EventHandler
+    public void onPlayerQuit(PlayerQuitEvent event) {
+        RaidSession s = sessions.remove(event.getPlayer().getUniqueId());
+        if (s != null && s.bossBar != null) {
+            s.bossBar.removeAll();
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onPlayerDeath(PlayerDeathEvent event) {
+        Player p = event.getEntity();
+        if (!isMiningWorld(p.getWorld())) return;
+
+        if (disableKeepInventory) {
+            // Override ItemInsurance / keepInventory inside the Extraction Mining World!
+            event.setKeepInventory(false);
+            event.setKeepLevel(false);
+        }
+        endRaidSession(p);
+        p.sendMessage(color("&8[&6Extraction&8] &c&lMIA! &7You died inside the Extraction Mining World and dropped your loot."));
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onCommandPreprocess(PlayerCommandPreprocessEvent event) {
+        Player p = event.getPlayer();
+        if (!isMiningWorld(p.getWorld())) return;
+        if (p.hasPermission("grandlandextraction.admin") && p.getGameMode() == GameMode.CREATIVE) return;
+
+        String raw = event.getMessage().trim();
+        if (!raw.startsWith("/")) return;
+        String base = raw.substring(1).split("\\s+")[0].toLowerCase(Locale.ROOT);
+        int colon = base.indexOf(':');
+        if (colon >= 0) base = base.substring(colon + 1);
+
+        if (blockedCommands.contains(base)) {
+            event.setCancelled(true);
+            p.sendMessage(color("&8[&6Extraction&8] &c/" + base + " is disabled here! Survive the lock-in timer and reach an &eExtraction Zone &cto escape!"));
+        }
+    }
+
+    // -------------------- Hostile Buffs & High-Reward Ore Drops --------------------
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onCreatureSpawn(CreatureSpawnEvent event) {
+        LivingEntity entity = event.getEntity();
+        if (!isMiningWorld(entity.getWorld())) return;
+        if (!(entity instanceof Monster) && entity.getType() != EntityType.GHAST && entity.getType() != EntityType.PHANTOM && entity.getType() != EntityType.MAGMA_CUBE) {
+            return;
+        }
+        Theme theme = getActiveTheme();
+        if (theme == null) return;
+
+        double maxHp = entity.getMaxHealth();
+        double boosted = Math.min(200.0, Math.round(maxHp * theme.healthMultiplier));
+        if (boosted > maxHp) {
+            entity.setMaxHealth(boosted);
+            entity.setHealth(boosted);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onEntityDamage(EntityDamageByEntityEvent event) {
+        if (!isMiningWorld(event.getEntity().getWorld())) return;
+        Entity damager = event.getDamager();
+        if (damager instanceof Player && event.getEntity() instanceof Player) {
+            if (!pvpEnabled) {
+                event.setCancelled(true);
+            }
+            return;
+        }
+        if (event.getEntity() instanceof Player && !(damager instanceof Player)) {
+            Theme theme = getActiveTheme();
+            if (theme != null && theme.damageMultiplier > 1.0) {
+                event.setDamage(event.getDamage() * theme.damageMultiplier);
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onOreBreak(BlockBreakEvent event) {
+        if (!oreBonusEnabled) return;
+        Block b = event.getBlock();
+        if (!isMiningWorld(b.getWorld())) return;
+        if (!NATURAL_ORES.contains(b.getType())) return;
+
+        Player p = event.getPlayer();
+        if (p.getGameMode() != GameMode.SURVIVAL) return;
+
+        ItemStack tool = p.getInventory().getItemInMainHand();
+        if (tool != null && tool.containsEnchantment(Enchantment.SILK_TOUCH)) {
+            return; // No Silk Touch duping of bonus drops
+        }
+
+        Theme theme = getActiveTheme();
+        double mult = theme != null ? theme.oreMultiplier : baseOreMultiplier;
+        int extraGuaranteed = Math.max(0, (int) Math.floor(mult) - 1);
+        double frac = mult - Math.floor(mult);
+        if (rng.nextDouble() < frac) extraGuaranteed++;
+
+        if (extraGuaranteed > 0) {
+            Collection<ItemStack> drops = b.getDrops(tool, p);
+            for (ItemStack d : drops) {
+                if (d == null || d.getType() == Material.AIR) continue;
+                ItemStack bonus = d.clone();
+                bonus.setAmount(Math.min(bonus.getMaxStackSize(), d.getAmount() * extraGuaranteed));
+                b.getWorld().dropItemNaturally(b.getLocation().add(0.5, 0.5, 0.5), bonus);
+            }
+        }
+
+        // Rare bonus loot roll on high-tier ores
+        if (HIGH_TIER_ORES.contains(b.getType()) && !rareDrops.isEmpty() && rng.nextDouble() < rareDropChance) {
+            ItemStack rare = rareDrops.get(rng.nextInt(rareDrops.size())).clone();
+            b.getWorld().dropItemNaturally(b.getLocation().add(0.5, 0.5, 0.5), rare);
+            p.sendMessage(color("&8[&6Extraction&8] &6Bonus Vein! &aFound extra &e" + rare.getAmount() + "x "
+                + rare.getType().name().toLowerCase(Locale.ROOT).replace('_', ' ') + "&a!"));
+            p.playSound(p.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.7f, 1.4f);
+        }
+    }
+
+    // -------------------- Hostile Theme Spawner --------------------
+
+    private void spawnThemeThreatNear(Player p, boolean ambush) {
+        World w = p.getWorld();
+        Theme theme = getActiveTheme();
+        if (theme == null || theme.mobs.isEmpty()) return;
+
+        // Cap nearby hostiles to keep TPS smooth
+        int nearby = 0;
+        for (Entity e : p.getNearbyEntities(40, 24, 40)) {
+            if (e instanceof Monster || e.getType() == EntityType.GHAST || e.getType() == EntityType.PHANTOM) {
+                nearby++;
+            }
+        }
+        if (nearby >= hostileMaxNearby) return;
+
+        String mobName = theme.mobs.get(rng.nextInt(theme.mobs.size()));
+        EntityType type;
+        try {
+            type = EntityType.valueOf(mobName);
+        } catch (IllegalArgumentException e) {
+            return;
+        }
+
+        int dist = ambush
+            ? (10 + rng.nextInt(10))
+            : (hostileMinDist + rng.nextInt(Math.max(1, hostileMaxDist - hostileMinDist)));
+        double angle = rng.nextDouble() * Math.PI * 2.0;
+        int sx = (int) Math.round(p.getLocation().getX() + Math.cos(angle) * dist);
+        int sz = (int) Math.round(p.getLocation().getZ() + Math.sin(angle) * dist);
+
+        int sy;
+        if (type == EntityType.GHAST || type == EntityType.PHANTOM) {
+            sy = Math.max(w.getHighestBlockYAt(sx, sz) + 8, p.getLocation().getBlockY() + 8);
+        } else {
+            sy = w.getHighestBlockYAt(sx, sz) + 1;
+        }
+
+        Location loc = new Location(w, sx + 0.5, sy, sz + 0.5);
+        Entity spawned = w.spawnEntity(loc, type);
+        if (spawned instanceof LivingEntity le && ambush) {
+            p.sendMessage(color("&8[&6Extraction&8] &c⚠ A hostile &4" + mobName.toLowerCase(Locale.ROOT).replace('_', ' ')
+                + " &chas spotted your extraction signal!"));
+        }
+    }
+
+    // -------------------- Auto-Reset & Theme Rotation --------------------
+
+    private void checkAutoReset() {
+        if (!autoResetEnabled) return;
+        String today = LocalDate.now().toString();
+        if (today.equals(lastResetDate)) return;
+
+        LocalTime now = LocalTime.now();
+        int nowMin = now.getHour() * 60 + now.getMinute();
+        int targetMin = autoResetTime.getHour() * 60 + autoResetTime.getMinute();
+        int diff = targetMin - nowMin;
+
+        if (diff > 0 && resetWarningMinutes.contains(diff) && !warningsSentToday.contains(diff)) {
+            warningsSentToday.add(diff);
+            World w = getMiningWorld();
+            if (w != null && !w.getPlayers().isEmpty()) {
+                for (Player p : w.getPlayers()) {
+                    p.sendMessage(color("&8[&6Extraction&8] &c&lWARNING: &eMining World resets in &c" + diff
+                        + " minute" + (diff == 1 ? "" : "s") + "&e! Extract now or be evacuated!"));
+                    p.playSound(p.getLocation(), Sound.ENTITY_WITHER_SPAWN, 0.6f, 1.3f);
+                }
+            }
+        }
+
+        if (nowMin >= targetMin && nowMin <= targetMin + 2) {
+            lastResetDate = today;
+            warningsSentToday.clear();
+            triggerWorldReset(null);
+        }
+    }
+
+    private void triggerWorldReset(CommandSender initiator) {
+        World w = getMiningWorld();
+        Location exit = getExitLocation();
+        if (w != null) {
+            for (Player p : new ArrayList<>(w.getPlayers())) {
+                endRaidSession(p);
+                p.teleport(exit);
+                p.sendMessage(color("&8[&6Extraction&8] &eThe Mining World is resetting! You have been safely evacuated."));
+            }
+        }
+
+        pickNextTheme();
+        activeZones.clear();
+        saveState();
+
+        Bukkit.broadcastMessage(color("&8[&6Extraction&8] &6The Extraction Mining World is resetting with a brand-new seed & theme: "
+            + getActiveThemeName() + "&6!"));
+
+        if (regenCommand != null && !regenCommand.isEmpty()) {
+            Bukkit.dispatchCommand(Bukkit.getConsoleSender(), regenCommand);
+            // Multiverse-Core requires confirmation in some versions
+            Bukkit.getScheduler().runTaskLater(this, () ->
+                Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "mv confirm"), 20L);
+        }
+
+        // Re-apply world border & spawn fresh random extraction zones once regen finishes
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            applyWorldSettings();
+            generateRandomZones();
+            saveState();
+            if (initiator != null) {
+                initiator.sendMessage(color("&8[&6Extraction&8] &aReset complete! New theme: " + getActiveThemeName()
+                    + " &7(" + activeZones.size() + " new extraction zones generated)."));
+            }
+        }, 120L);
+    }
+
+    private void pickNextTheme() {
+        if (themes.isEmpty()) {
+            activeThemeId = null;
+            return;
+        }
+        List<String> ids = new ArrayList<>(themes.keySet());
+        if (ids.size() > 1 && activeThemeId != null) {
+            ids.remove(activeThemeId);
+        }
+        activeThemeId = ids.get(rng.nextInt(ids.size()));
+    }
+
+    private void generateRandomZones() {
+        activeZones.clear();
+        String[] labels = { "Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel" };
+        for (int i = 0; i < zoneCount; i++) {
+            double angle = (2.0 * Math.PI * i) / zoneCount + (rng.nextDouble() * 0.7 - 0.35);
+            double dist = zoneMinDist + rng.nextDouble() * Math.max(10, zoneMaxDist - zoneMinDist);
+            double zx = Math.round(Math.cos(angle) * dist) + 0.5;
+            double zz = Math.round(Math.sin(angle) * dist) + 0.5;
+            String label = "Extract " + (i < labels.length ? labels[i] : ("#" + (i + 1)));
+            activeZones.add(new Zone(label, zx, zz));
+        }
+    }
+
+    // -------------------- Raid Session Helpers --------------------
+
+    private RaidSession startRaidSession(Player p, boolean announce) {
+        RaidSession existing = sessions.get(p.getUniqueId());
+        if (existing != null) return existing;
+
+        RaidSession s = new RaidSession(System.currentTimeMillis());
+        s.bossBar = Bukkit.createBossBar(color("&cExtraction Raid Active"), BarColor.RED, BarStyle.SOLID);
+        s.bossBar.addPlayer(p);
+        sessions.put(p.getUniqueId(), s);
+
+        if (announce) {
+            Theme t = getActiveTheme();
+            p.sendMessage(color("&8&m-----------------------------------------------------"));
+            p.sendMessage(color("&c&lENTERED EXTRACTION MINING WORLD &8(" + (pvpEnabled ? "&4PvPvE" : "&ePvE") + "&8)"));
+            if (t != null) {
+                p.sendMessage(color("&7• Active Theme: " + t.displayName + " &8— &7" + t.description));
+            }
+            p.sendMessage(color("&7• Lock-In Timer: &e" + formatDuration(lockInSeconds) + " &7(escape commands blocked)"));
+            if (disableKeepInventory) {
+                p.sendMessage(color("&7• &cStakes: &fItem Insurance is &cDISABLED &fhere — die and you drop everything!"));
+            }
+            p.sendMessage(color("&7• &aHow to Escape: &fReach any glowing &eExtraction Zone &f(&e/extract zones&f) and hold &e"
+                + extractChannelSeconds + "s&f!"));
+            p.sendMessage(color("&8&m-----------------------------------------------------"));
+            p.playSound(p.getLocation(), Sound.AMBIENT_CAVE, 0.9f, 0.8f);
+        }
+        return s;
+    }
+
+    private void endRaidSession(Player p) {
+        RaidSession s = sessions.remove(p.getUniqueId());
+        if (s != null && s.bossBar != null) {
+            s.bossBar.removeAll();
+        }
+    }
+
+    private void updateBossBar(Player p, RaidSession s, String title, double progress, BarColor color) {
+        if (s.bossBar == null) {
+            s.bossBar = Bukkit.createBossBar("", color, BarStyle.SOLID);
+            s.bossBar.addPlayer(p);
+        }
+        s.bossBar.setTitle(color(title));
+        s.bossBar.setColor(color);
+        s.bossBar.setProgress(Math.max(0.0, Math.min(1.0, progress)));
+    }
+
+    private Zone findNearestZone(Location loc) {
+        Zone best = null;
+        double bestDistSq = Double.MAX_VALUE;
+        for (Zone z : activeZones) {
+            double dx = z.x - loc.getX();
+            double dz = z.z - loc.getZ();
+            double dSq = dx * dx + dz * dz;
+            if (dSq < bestDistSq) {
+                bestDistSq = dSq;
+                best = z;
+            }
+        }
+        return best;
+    }
+
+    private Zone findZoneContaining(Location loc) {
+        double rSq = zoneRadius * zoneRadius;
+        for (Zone z : activeZones) {
+            double dx = z.x - loc.getX();
+            double dz = z.z - loc.getZ();
+            if (dx * dx + dz * dz <= rSq) {
+                return z;
+            }
+        }
+        return null;
+    }
+
+    private Location findSafeRandomEntry(World w) {
+        int maxR = Math.max(60, (int) (worldBorderRadius * 0.6));
+        for (int attempt = 0; attempt < 20; attempt++) {
+            int x = rng.nextInt(maxR * 2) - maxR;
+            int z = rng.nextInt(maxR * 2) - maxR;
+            int y = w.getHighestBlockYAt(x, z);
+            Block ground = w.getBlockAt(x, y, z);
+            Material gm = ground.getType();
+            if (gm.isSolid() && gm != Material.LAVA && gm != Material.MAGMA_BLOCK && gm != Material.CACTUS) {
+                return new Location(w, x + 0.5, y + 1.0, z + 0.5);
+            }
+        }
+        return w.getSpawnLocation();
+    }
+
+    private Location getExitLocation() {
+        World exitW = Bukkit.getWorld(exitWorldName);
+        if (exitW == null) exitW = Bukkit.getWorlds().get(0);
+        return exitW.getSpawnLocation();
+    }
+
+    private World getMiningWorld() {
+        return Bukkit.getWorld(worldName);
+    }
+
+    private boolean isMiningWorld(World w) {
+        return w != null && w.getName().equalsIgnoreCase(worldName);
+    }
+
+    private Theme getActiveTheme() {
+        return activeThemeId != null ? themes.get(activeThemeId) : null;
+    }
+
+    private String getActiveThemeName() {
+        Theme t = getActiveTheme();
+        return t != null ? t.displayName : "&cHostile Zone";
+    }
+
+    // -------------------- Commands --------------------
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        String sub = args.length == 0 ? "help" : args[0].toLowerCase(Locale.ROOT);
+
+        if (sub.equals("reload")) {
+            if (!sender.hasPermission("grandlandextraction.admin")) {
+                sender.sendMessage(color("&cNo permission."));
+                return true;
+            }
+            loadSettings();
+            applyWorldSettings();
+            sender.sendMessage(color("&8[&6Extraction&8] &aReloaded config.yml! Active theme: " + getActiveThemeName()));
+            return true;
+        }
+
+        if (sub.equals("reset")) {
+            if (!sender.hasPermission("grandlandextraction.admin")) {
+                sender.sendMessage(color("&cNo permission."));
+                return true;
+            }
+            triggerWorldReset(sender);
+            return true;
+        }
+
+        if (sub.equals("enter")) {
+            if (!(sender instanceof Player p)) {
+                sender.sendMessage("Players only.");
+                return true;
+            }
+            if (!p.hasPermission("grandlandextraction.use") && !p.hasPermission("grandlandextraction.admin")) {
+                p.sendMessage(color("&cYou don't have permission to enter the Extraction Mining World."));
+                return true;
+            }
+            if (isMiningWorld(p.getWorld())) {
+                p.sendMessage(color("&8[&6Extraction&8] &eYou are already inside the Extraction Mining World!"));
+                return true;
+            }
+            World w = getMiningWorld();
+            if (w == null) {
+                p.sendMessage(color("&cExtraction world '" + worldName + "' is not loaded."));
+                return true;
+            }
+            Location drop = findSafeRandomEntry(w);
+            p.teleport(drop);
+            return true;
+        }
+
+        if (sub.equals("zones")) {
+            sender.sendMessage(color("&6&lActive Extraction Zones &7(" + worldName + "):"));
+            for (Zone z : activeZones) {
+                sender.sendMessage(color("&7• &e" + z.label + " &8— &fX: &b" + (int) z.x + "&f, Z: &b" + (int) z.z));
+            }
+            return true;
+        }
+
+        if (sub.equals("theme")) {
+            Theme t = getActiveTheme();
+            if (t == null) {
+                sender.sendMessage(color("&7No active theme configured."));
+                return true;
+            }
+            sender.sendMessage(color("&8&m-----------------------------------------------------"));
+            sender.sendMessage(color("&6&lActive Mining World Theme: " + t.displayName));
+            sender.sendMessage(color("&7" + t.description));
+            sender.sendMessage(color("&7• Ore Bonus: &a" + t.oreMultiplier + "x &8| &7Mob HP: &c" + t.healthMultiplier
+                + "x &8| &7Mob Damage: &c" + t.damageMultiplier + "x"));
+            sender.sendMessage(color("&7• Mode: " + (pvpEnabled ? "&4PvPvE (Full Loot)" : "&ePvE Only")
+                + " &8| &7Daily Reset: &e" + autoResetTime));
+            sender.sendMessage(color("&8&m-----------------------------------------------------"));
+            return true;
+        }
+
+        if (sub.equals("status") && sender instanceof Player p) {
+            if (!isMiningWorld(p.getWorld())) {
+                p.sendMessage(color("&8[&6Extraction&8] &7You are not currently in a raid. Use &e/extract enter &7or the Lobby portal!"));
+                return true;
+            }
+            RaidSession s = sessions.get(p.getUniqueId());
+            long elapsed = s != null ? (System.currentTimeMillis() - s.enteredAtMs) / 1000L : 0L;
+            long lockLeft = Math.max(0L, lockInSeconds - elapsed);
+            Zone nearest = findNearestZone(p.getLocation());
+            p.sendMessage(color("&8[&6Extraction&8] &7Theme: " + getActiveThemeName()
+                + " &8| &7Lock-in: " + (lockLeft > 0 ? ("&c" + formatDuration(lockLeft)) : "&aOPEN")));
+            if (nearest != null) {
+                int dist = (int) Math.round(Math.hypot(nearest.x - p.getLocation().getX(), nearest.z - p.getLocation().getZ()));
+                p.sendMessage(color("&7Nearest Zone: &e" + nearest.label + " &8(&bX:" + (int) nearest.x + ", Z:" + (int) nearest.z
+                    + "&8, &f" + dist + "m away)"));
+            }
+            return true;
+        }
+
+        sender.sendMessage(color("&8&m-----------------------------------------------------"));
+        sender.sendMessage(color("&6&lGrand Land Extraction &8(&c" + (pvpEnabled ? "PvPvE" : "PvE") + "&8)"));
+        sender.sendMessage(color("&7Current Theme: " + getActiveThemeName() + " &8| &7Resets daily at &e" + autoResetTime));
+        sender.sendMessage(color("&7• &e/extract enter &7— Drop into the Extraction Mining World (or use the Lobby portal!)"));
+        sender.sendMessage(color("&7• &e/extract zones &7— View today's Extraction Zone coordinates"));
+        sender.sendMessage(color("&7• &e/extract theme &7— View active hostile mobs & ore multipliers"));
+        sender.sendMessage(color("&7• &e/extract status &7— Check your raid lock-in timer & nearest extract"));
+        if (sender.hasPermission("grandlandextraction.admin")) {
+            sender.sendMessage(color("&7• &c/extract reset &7— Evacuate, regen world & rotate theme | &c/extract reload"));
+        }
+        sender.sendMessage(color("&8&m-----------------------------------------------------"));
+        return true;
+    }
+
+    @Override
+    public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        if (args.length == 1) {
+            List<String> opts = new ArrayList<>(Arrays.asList("enter", "zones", "theme", "status"));
+            if (sender.hasPermission("grandlandextraction.admin")) {
+                opts.add("reset");
+                opts.add("reload");
+            }
+            String pre = args[0].toLowerCase(Locale.ROOT);
+            opts.removeIf(s -> !s.startsWith(pre));
+            return opts;
+        }
+        return Collections.emptyList();
+    }
+
+    // -------------------- State Persistence --------------------
+
+    private void loadState() {
+        if (!stateFile.exists()) return;
+        YamlConfiguration yml = YamlConfiguration.loadConfiguration(stateFile);
+        String savedTheme = yml.getString("active-theme");
+        if (savedTheme != null && themes.containsKey(savedTheme)) {
+            this.activeThemeId = savedTheme;
+        }
+        this.lastResetDate = yml.getString("last-reset-date", "");
+        activeZones.clear();
+        ConfigurationSection zSec = yml.getConfigurationSection("zones");
+        if (zSec != null) {
+            for (String key : zSec.getKeys(false)) {
+                ConfigurationSection c = zSec.getConfigurationSection(key);
+                if (c == null) continue;
+                activeZones.add(new Zone(
+                    c.getString("label", "Extract"),
+                    c.getDouble("x"),
+                    c.getDouble("z")
+                ));
+            }
+        }
+    }
+
+    private void saveState() {
+        YamlConfiguration yml = new YamlConfiguration();
+        yml.set("active-theme", activeThemeId);
+        yml.set("last-reset-date", lastResetDate);
+        for (int i = 0; i < activeZones.size(); i++) {
+            Zone z = activeZones.get(i);
+            String base = "zones.z" + i + ".";
+            yml.set(base + "label", z.label);
+            yml.set(base + "x", z.x);
+            yml.set(base + "z", z.z);
+        }
+        try {
+            if (!getDataFolder().exists()) getDataFolder().mkdirs();
+            yml.save(stateFile);
+        } catch (IOException e) {
+            getLogger().severe("Failed to save state.yml: " + e.getMessage());
+        }
+    }
+
+    // -------------------- Math & Formatting Utilities --------------------
+
+    private static String relativeArrow(Location from, double tx, double tz) {
+        double dx = tx - from.getX();
+        double dz = tz - from.getZ();
+        double targetAngle = Math.toDegrees(Math.atan2(-dx, dz));
+        double yaw = from.getYaw();
+        double rel = ((targetAngle - yaw) % 360.0 + 540.0) % 360.0 - 180.0;
+        if (rel >= -22.5 && rel < 22.5) return "\u2191";
+        if (rel >= 22.5 && rel < 67.5) return "\u2197";
+        if (rel >= 67.5 && rel < 112.5) return "\u2192";
+        if (rel >= 112.5 && rel < 157.5) return "\u2198";
+        if (rel >= -67.5 && rel < -22.5) return "\u2196";
+        if (rel >= -112.5 && rel < -67.5) return "\u2190";
+        if (rel >= -157.5 && rel < -112.5) return "\u2199";
+        return "\u2193";
+    }
+
+    private static String formatDuration(long totalSeconds) {
+        long m = totalSeconds / 60;
+        long s = totalSeconds % 60;
+        return m > 0 ? String.format("%dm %02ds", m, s) : (s + "s");
+    }
+
+    private static String color(String s) {
+        return ChatColor.translateAlternateColorCodes('&', s);
+    }
+
+    private static final class Theme {
+        String id;
+        String displayName;
+        String description;
+        double healthMultiplier;
+        double damageMultiplier;
+        double oreMultiplier;
+        List<String> mobs;
+    }
+
+    private static final class Zone {
+        final String label;
+        final double x;
+        final double z;
+
+        Zone(String label, double x, double z) {
+            this.label = label;
+            this.x = x;
+            this.z = z;
+        }
+    }
+
+    private static final class RaidSession {
+        final long enteredAtMs;
+        BossBar bossBar;
+        Zone channelingZone;
+        int channelSeconds;
+
+        RaidSession(long enteredAtMs) {
+            this.enteredAtMs = enteredAtMs;
+        }
+    }
+}

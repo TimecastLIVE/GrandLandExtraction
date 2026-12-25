@@ -15,7 +15,10 @@ import org.bukkit.World;
 import org.bukkit.WorldBorder;
 import org.bukkit.block.Barrel;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.block.Chest;
+import org.bukkit.block.DoubleChest;
+import org.bukkit.block.data.type.Chest.Type;
 import org.bukkit.boss.BarColor;
 import org.bukkit.boss.BarStyle;
 import org.bukkit.boss.BossBar;
@@ -42,6 +45,7 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
@@ -51,6 +55,7 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.Damageable;
@@ -113,11 +118,16 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private final Map<UUID, List<ItemStack>> scavLootBoxes = new HashMap<>();
     private final Map<UUID, PartyDrop> activePartyDrops = new HashMap<>();
 
-    // Scav & Party Raid Config
+    // Scav, Party & Death Crate Config
     private int scavCooldownSeconds;
     private boolean scavAdminBypassCooldown;
     private int maxPartyRaidPlayers;
     private int partySyncWindowSeconds;
+    private boolean deathCrateEnabled;
+    private int deathCrateDespawnSeconds;
+
+    // Active Raider Death Crates (locKey -> DeathCrate)
+    private final Map<String, DeathCrate> activeDeathCrates = new LinkedHashMap<>();
 
     // Loot Caches & Locked Vaults Config
     private boolean lootEnabled;
@@ -297,6 +307,8 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         this.scavAdminBypassCooldown = getConfig().getBoolean("scav.admin-bypass-cooldown", true);
         this.maxPartyRaidPlayers = Math.max(1, getConfig().getInt("party-raid.max-players", 5));
         this.partySyncWindowSeconds = Math.max(10, getConfig().getInt("party-raid.sync-window-seconds", 60));
+        this.deathCrateEnabled = getConfig().getBoolean("death-crate.enabled", true);
+        this.deathCrateDespawnSeconds = Math.max(60, getConfig().getInt("death-crate.despawn-seconds", 1800));
         rareDrops.clear();
         for (String spec : getConfig().getStringList("ore-bonus.rare-drops")) {
             String[] parts = spec.split(":");
@@ -393,8 +405,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         World w = getMiningWorld();
         if (w == null) return;
 
-        // 1. Auto-reset schedule check & maintain locked theme time/weather
+        // 1. Auto-reset schedule check, expire old Death Crates & maintain locked theme time/weather
         checkAutoReset();
+        tickDeathCrates(w, w.getPlayers());
         Theme activeT = getActiveTheme();
         if (activeT != null && w.getEnvironment() == World.Environment.NORMAL) {
             if (activeT.fixedTime >= 0L && Math.abs(w.getTime() - activeT.fixedTime) > 100L) {
@@ -709,12 +722,13 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         TestSnapshot snap = testSnapshots.get(p.getUniqueId());
         if (snap != null) {
             if (snap.isScav) {
-                // Real Tarkov Scav death: Scav gear & raid loot drop for other players, real pre-raid gear restores on respawn!
+                // Real Tarkov Scav death: loot goes into a 30m Death Crate, real pre-raid gear restores on respawn!
                 event.setKeepInventory(false);
                 event.setKeepLevel(false);
+                spawnDeathCrateFromDrops(p, event.getDrops());
                 scavCooldownUntil.put(p.getUniqueId(), System.currentTimeMillis() + (scavCooldownSeconds * 1000L));
                 endRaidSession(p);
-                p.sendMessage(color("&8[&6Scav Raid&8] &c&lSCAV MIA! &7You lost your Scav loot, but your real inventory will restore on respawn!"));
+                p.sendMessage(color("&8[&6Scav Raid&8] &c&lSCAV MIA! &7Your Scav loot was left in a Raider Crate, and your real inventory will restore on respawn!"));
                 return;
             }
             // Admin test raid: never drop test diamond gear into the economy; real items restore on respawn!
@@ -732,8 +746,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             event.setKeepInventory(false);
             event.setKeepLevel(false);
         }
+        spawnDeathCrateFromDrops(p, event.getDrops());
         endRaidSession(p);
-        p.sendMessage(color("&8[&6Extraction&8] &c&lMIA! &7You died inside the Extraction Mining World and dropped your loot."));
+        p.sendMessage(color("&8[&6Extraction&8] &c&lMIA! &7You died inside the Extraction Mining World — your gear is in a Raider Crate for " + (deathCrateDespawnSeconds / 60) + "m."));
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -1672,8 +1687,151 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
 
     private boolean isProtectedVaultBlock(Block b) {
         if (!isMiningWorld(b.getWorld())) return false;
-        VaultRecord v = activeVaults.get(vaultKey(b.getWorld().getName(), b.getX(), b.getY(), b.getZ()));
+        String key = vaultKey(b.getWorld().getName(), b.getX(), b.getY(), b.getZ());
+        if (activeDeathCrates.containsKey(key)) return true;
+        VaultRecord v = activeVaults.get(key);
         return v != null && !v.unlocked;
+    }
+
+    // -------------------- Raider Death Crates (30m Tarkov Loot Bodies) --------------------
+
+    private void spawnDeathCrateFromDrops(Player p, List<ItemStack> drops) {
+        if (!deathCrateEnabled || drops == null || drops.isEmpty()) return;
+        List<ItemStack> valid = new ArrayList<>();
+        for (ItemStack it : drops) {
+            if (it != null && it.getType() != Material.AIR) valid.add(it.clone());
+        }
+        if (valid.isEmpty()) return;
+
+        Location loc = p.getLocation();
+        World w = loc.getWorld();
+        if (w == null) return;
+
+        int y = Math.max(w.getMinHeight() + 1, Math.min(w.getMaxHeight() - 2, loc.getBlockY()));
+        Block primary = w.getBlockAt(loc.getBlockX(), y, loc.getBlockZ());
+        if (primary.getType().isSolid() && primary.getRelative(0, 1, 0).getType() == Material.AIR) {
+            primary = primary.getRelative(0, 1, 0);
+        }
+
+        // Prevent explosions/items flying everywhere
+        drops.clear();
+
+        boolean needDouble = valid.size() > 27;
+        Block secondary = null;
+        if (needDouble) {
+            Block east = primary.getRelative(BlockFace.EAST);
+            if (!east.getType().isSolid()) {
+                secondary = east;
+            }
+        }
+
+        primary.setType(Material.CHEST, false);
+        if (secondary != null) {
+            secondary.setType(Material.CHEST, false);
+            if (primary.getBlockData() instanceof org.bukkit.block.data.type.Chest c1
+                && secondary.getBlockData() instanceof org.bukkit.block.data.type.Chest c2) {
+                c1.setFacing(BlockFace.NORTH);
+                c1.setType(Type.RIGHT);
+                c2.setFacing(BlockFace.NORTH);
+                c2.setType(Type.LEFT);
+                primary.setBlockData(c1, false);
+                secondary.setBlockData(c2, false);
+            }
+        }
+
+        if (primary.getState() instanceof Chest chestState) {
+            chestState.setCustomName(color("&c" + p.getName() + "'s Body"));
+            chestState.update(true, false);
+        }
+        if (secondary != null && secondary.getState() instanceof Chest chestState2) {
+            chestState2.setCustomName(color("&c" + p.getName() + "'s Body"));
+            chestState2.update(true, false);
+        }
+
+        if (primary.getState() instanceof Chest chestState) {
+            Inventory inv = chestState.getInventory();
+            for (ItemStack it : valid) {
+                inv.addItem(it);
+            }
+        }
+
+        long expiresAt = System.currentTimeMillis() + (deathCrateDespawnSeconds * 1000L);
+        DeathCrate crate = new DeathCrate(
+            w.getName(),
+            primary.getX(), primary.getY(), primary.getZ(),
+            secondary != null,
+            secondary != null ? secondary.getX() : 0,
+            secondary != null ? secondary.getY() : 0,
+            secondary != null ? secondary.getZ() : 0,
+            expiresAt
+        );
+        activeDeathCrates.put(vaultKey(w.getName(), primary.getX(), primary.getY(), primary.getZ()), crate);
+        if (secondary != null) {
+            activeDeathCrates.put(vaultKey(w.getName(), secondary.getX(), secondary.getY(), secondary.getZ()), crate);
+        }
+    }
+
+    private void tickDeathCrates(World activeWorld, List<Player> players) {
+        if (activeDeathCrates.isEmpty()) return;
+        long now = System.currentTimeMillis();
+        Set<DeathCrate> unique = new HashSet<>(activeDeathCrates.values());
+        for (DeathCrate crate : unique) {
+            if (now >= crate.expiresAtMs) {
+                removeDeathCrate(crate);
+                continue;
+            }
+            if (activeWorld != null && crate.world.equalsIgnoreCase(activeWorld.getName()) && !players.isEmpty()) {
+                Location cLoc = new Location(activeWorld, crate.x1 + 0.5, crate.y1 + 1.0, crate.z1 + 0.5);
+                for (Player p : players) {
+                    if (p.getLocation().distanceSquared(cLoc) <= 24.0 * 24.0) {
+                        activeWorld.spawnParticle(Particle.SOUL_FIRE_FLAME, cLoc, 2, 0.25, 0.2, 0.25, 0.01);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    private void removeDeathCrate(DeathCrate crate) {
+        activeDeathCrates.remove(vaultKey(crate.world, crate.x1, crate.y1, crate.z1));
+        if (crate.isDouble) {
+            activeDeathCrates.remove(vaultKey(crate.world, crate.x2, crate.y2, crate.z2));
+        }
+        World w = Bukkit.getWorld(crate.world);
+        if (w == null) return;
+        Block b1 = w.getBlockAt(crate.x1, crate.y1, crate.z1);
+        if (b1.getState() instanceof Chest ch) ch.getInventory().clear();
+        if (b1.getType() == Material.CHEST) b1.setType(Material.AIR, false);
+        if (crate.isDouble) {
+            Block b2 = w.getBlockAt(crate.x2, crate.y2, crate.z2);
+            if (b2.getState() instanceof Chest ch2) ch2.getInventory().clear();
+            if (b2.getType() == Material.CHEST) b2.setType(Material.AIR, false);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onDeathCrateClose(InventoryCloseEvent event) {
+        if (activeDeathCrates.isEmpty()) return;
+        Inventory inv = event.getInventory();
+        InventoryHolder holder = inv.getHolder();
+        DeathCrate crate = null;
+        if (holder instanceof Chest c) {
+            crate = activeDeathCrates.get(vaultKey(c.getWorld().getName(), c.getX(), c.getY(), c.getZ()));
+        } else if (holder instanceof DoubleChest dc) {
+            if (dc.getLeftSide() instanceof Chest l) {
+                crate = activeDeathCrates.get(vaultKey(l.getWorld().getName(), l.getX(), l.getY(), l.getZ()));
+            }
+            if (crate == null && dc.getRightSide() instanceof Chest r) {
+                crate = activeDeathCrates.get(vaultKey(r.getWorld().getName(), r.getX(), r.getY(), r.getZ()));
+            }
+        }
+        if (crate == null) return;
+
+        // Auto-remove Death Crate immediately once completely looted!
+        for (ItemStack it : inv.getContents()) {
+            if (it != null && it.getType() != Material.AIR) return;
+        }
+        removeDeathCrate(crate);
     }
 
     @EventHandler(priority = EventPriority.HIGH)
@@ -2512,6 +2670,26 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             this.label = label;
             this.x = x;
             this.z = z;
+        }
+    }
+
+    private static final class DeathCrate {
+        final String world;
+        final int x1, y1, z1;
+        final boolean isDouble;
+        final int x2, y2, z2;
+        final long expiresAtMs;
+
+        DeathCrate(String world, int x1, int y1, int z1, boolean isDouble, int x2, int y2, int z2, long expiresAtMs) {
+            this.world = world;
+            this.x1 = x1;
+            this.y1 = y1;
+            this.z1 = z1;
+            this.isDouble = isDouble;
+            this.x2 = x2;
+            this.y2 = y2;
+            this.z2 = z2;
+            this.expiresAtMs = expiresAtMs;
         }
     }
 

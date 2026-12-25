@@ -2316,7 +2316,11 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         if (teleportBack && snap.returnLoc != null && snap.returnLoc.getWorld() != null) {
             p.teleport(snap.returnLoc);
         }
-        p.sendMessage(color("&8[&6Extraction Test&8] &aTest kit cleared — your original inventory, armor & XP have been restored!"));
+        if (snap.isScav) {
+            p.sendMessage(color("&8[&6Scav Raid&8] &aYour original inventory, armor & XP have been restored!"));
+        } else {
+            p.sendMessage(color("&8[&6Extraction Test&8] &aTest kit cleared — your original inventory, armor & XP have been restored!"));
+        }
         p.playSound(p.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.8f, 1.2f);
     }
 

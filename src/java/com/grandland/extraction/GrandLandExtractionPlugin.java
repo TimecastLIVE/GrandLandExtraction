@@ -1,5 +1,7 @@
 package com.grandland.extraction;
 
+import net.md_5.bungee.api.ChatMessageType;
+import net.md_5.bungee.api.chat.TextComponent;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Difficulty;
@@ -222,18 +224,18 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         this.worldName = getConfig().getString("world", "mining_world").trim();
         this.exitWorldName = getConfig().getString("exit-world", "world").trim();
         this.exitUseWorldSpawn = getConfig().getBoolean("exit-use-world-spawn", true);
-        this.worldBorderRadius = Math.max(100.0, getConfig().getDouble("world-border-radius", 400.0));
+        this.worldBorderRadius = Math.max(100.0, getConfig().getDouble("world-border-radius", 1000.0));
         this.pvpEnabled = getConfig().getBoolean("pvp-enabled", true);
         this.disableKeepInventory = getConfig().getBoolean("disable-keep-inventory", true);
         this.raidDurationSeconds = Math.max(60, getConfig().getInt("raid-duration-seconds", 900));
-        this.extractChannelSeconds = Math.max(3, getConfig().getInt("extract-channel-seconds", 10));
+        this.extractChannelSeconds = Math.max(3, getConfig().getInt("extract-channel-seconds", 15));
 
         this.zoneCount = Math.max(2, getConfig().getInt("extraction-zones.count", 4));
         this.zoneRadius = Math.max(2.5, getConfig().getDouble("extraction-zones.radius", 5.5));
-        this.zoneMinDist = Math.max(50, getConfig().getInt("extraction-zones.min-distance-from-center", 200));
-        this.zoneMaxDist = Math.max(zoneMinDist + 30, getConfig().getInt("extraction-zones.max-distance-from-center", 350));
-        this.zoneMinSeparation = Math.max(40, getConfig().getInt("extraction-zones.min-distance-between-zones", 240));
-        this.minSpawnDistFromZones = Math.max(40, getConfig().getInt("extraction-zones.min-spawn-distance-from-zones", 180));
+        this.zoneMinDist = Math.max(50, getConfig().getInt("extraction-zones.min-distance-from-center", 550));
+        this.zoneMaxDist = Math.max(zoneMinDist + 30, getConfig().getInt("extraction-zones.max-distance-from-center", 880));
+        this.zoneMinSeparation = Math.max(40, getConfig().getInt("extraction-zones.min-distance-between-zones", 650));
+        this.minSpawnDistFromZones = Math.max(40, getConfig().getInt("extraction-zones.min-spawn-distance-from-zones", 450));
         this.assignedExtractsPerRaid = Math.max(1, Math.min(zoneCount, getConfig().getInt("extraction-zones.assigned-extracts-per-raid", 2)));
 
         blockedCommands.clear();
@@ -460,8 +462,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                     p.sendMessage(color("&8[&6Extraction&8] &aEntered &e" + inside.label + "&a! Hold position for &e"
                         + extractChannelSeconds + "s &ato extract!"));
                     p.playSound(p.getLocation(), Sound.BLOCK_BEACON_ACTIVATE, 0.8f, 1.2f);
-                    // Extraction ambush tension!
+                    // Extraction ambush tension! (Spawns 2 hostiles so you must fight & hold the extract)
                     if (hostileSpawnerEnabled && rng.nextDouble() < extractionAmbushChance) {
+                        spawnThemeThreatNear(p, true);
                         spawnThemeThreatNear(p, true);
                     }
                 } else {
@@ -470,7 +473,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
 
                 int left = Math.max(0, extractChannelSeconds - s.channelSeconds);
                 double progress = Math.min(1.0, (double) s.channelSeconds / extractChannelSeconds);
-                updateBossBar(p, s, "&a&lEXTRACTING (" + inside.label + ") &e— Hold for " + left + "s! &8| &7Raid: " + formatDuration(raidRemaining), progress, BarColor.GREEN);
+                String extractHud = "&a&lEXTRACTING (" + inside.label + ") &e— Hold for " + left + "s! &8| &7Raid: " + formatDuration(raidRemaining);
+                updateBossBar(p, s, extractHud, progress, BarColor.GREEN);
+                p.spigot().sendMessage(ChatMessageType.ACTION_BAR, TextComponent.fromLegacyText(color(extractHud)));
                 p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.5f, 1.0f + (float) (progress * 0.8));
 
                 if (s.channelSeconds >= extractChannelSeconds) {
@@ -494,7 +499,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 double frac = Math.max(0.0, Math.min(1.0, (double) raidRemaining / Math.max(1, raidDurationSeconds)));
                 BarColor barColor = raidRemaining <= 120 ? BarColor.RED : (raidRemaining <= 300 ? BarColor.YELLOW : BarColor.GREEN);
                 String prefix = raidRemaining <= 120 ? "&c&lTIME LEFT: " : "&aRAID TIME: ";
-                updateBossBar(p, s, prefix + "&f" + formatDuration(raidRemaining) + dirHint, frac, barColor);
+                String hudLine = prefix + "&f" + formatDuration(raidRemaining) + dirHint;
+                updateBossBar(p, s, hudLine, frac, barColor);
+                p.spigot().sendMessage(ChatMessageType.ACTION_BAR, TextComponent.fromLegacyText(color(hudLine)));
             }
         }
 
@@ -1361,7 +1368,23 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         if (b == null || !isMiningWorld(b.getWorld())) return;
 
         VaultRecord v = activeVaults.get(vaultKey(b.getWorld().getName(), b.getX(), b.getY(), b.getZ()));
-        if (v == null || v.unlocked) return;
+        if (v == null) {
+            // Check if player opened a Loot Cache barrel — 45% ambush chance!
+            if (b.getType() == Material.BARREL && hostileSpawnerEnabled) {
+                for (int i = 0; i < activeCaches.size(); i++) {
+                    int[] c = activeCaches.get(i);
+                    if (c[0] == b.getX() && c[1] == b.getY() && c[2] == b.getZ()) {
+                        activeCaches.remove(i);
+                        if (rng.nextDouble() < 0.45) {
+                            spawnThemeThreatNear(event.getPlayer(), true);
+                        }
+                        break;
+                    }
+                }
+            }
+            return;
+        }
+        if (v.unlocked) return;
 
         Player p = event.getPlayer();
         ItemStack hand = p.getInventory().getItemInMainHand();

@@ -11,8 +11,8 @@ world: "mining_world"
 exit-world: "world"
 exit-use-world-spawn: true
 
-# Playable raid radius around (0, 0) in blocks (400 radius = 800x800 tight Tarkov map!)
-world-border-radius: 400
+# Playable raid radius around (0, 0) in blocks (1000 radius = 2000x2000 full Tarkov raid map!)
+world-border-radius: 1000
 
 # Full PvPvE (true = players can fight & loot each other; false = PvE only)
 pvp-enabled: true
@@ -24,16 +24,16 @@ disable-keep-inventory: true
 raid-duration-seconds: 900
 
 # How many seconds you must hold inside an Extraction Zone to extract
-extract-channel-seconds: 10
+extract-channel-seconds: 15
 
-# Extraction Zone settings (smart-spaced around the perimeter; players get the 2 farthest extracts from their spawn!)
+# Extraction Zone settings (smart-spaced around the outer rim; players get the 2 farthest extracts from their spawn!)
 extraction-zones:
   count: 4
   radius: 5.5
-  min-distance-from-center: 200
-  max-distance-from-center: 350
-  min-distance-between-zones: 240
-  min-spawn-distance-from-zones: 180
+  min-distance-from-center: 550
+  max-distance-from-center: 880
+  min-distance-between-zones: 650
+  min-spawn-distance-from-zones: 450
   assigned-extracts-per-raid: 2
 
 # Commands blocked while inside any Extraction World (lowercase, without leading /)
@@ -74,13 +74,13 @@ auto-reset:
 # Hostile threat spawner (periodically spawns big threats near players)
 hostile-spawner:
   enabled: true
-  interval-seconds: 40
-  spawn-chance-per-player: 0.70
-  min-distance: 18
-  max-distance: 34
-  max-nearby-hostiles: 14
-  # Extra spawn boost when a player is actively channeling an extraction!
-  extraction-ambush-chance: 0.60
+  interval-seconds: 25
+  spawn-chance-per-player: 0.85
+  min-distance: 16
+  max-distance: 30
+  max-nearby-hostiles: 20
+  # Extra spawn boost when a player is actively channeling an extraction (spawns 2 guards!)
+  extraction-ambush-chance: 0.85
 
 # Bonus ore drop multiplier (applies to natural ores broken without Silk Touch)
 ore-bonus:

@@ -11,8 +11,8 @@ world: "mining_world"
 exit-world: "world"
 exit-use-world-spawn: true
 
-# Playable raid radius around (0, 0) in blocks (sets world border automatically)
-world-border-radius: 750
+# Playable raid radius around (0, 0) in blocks (400 radius = 800x800 tight Tarkov map!)
+world-border-radius: 400
 
 # Full PvPvE (true = players can fight & loot each other; false = PvE only)
 pvp-enabled: true
@@ -26,12 +26,15 @@ raid-duration-seconds: 900
 # How many seconds you must hold inside an Extraction Zone to extract
 extract-channel-seconds: 10
 
-# Extraction Zone settings (randomly spawned every reset!)
+# Extraction Zone settings (smart-spaced around the perimeter; players get the 2 farthest extracts from their spawn!)
 extraction-zones:
   count: 4
   radius: 5.5
-  min-distance-from-center: 180
-  max-distance-from-center: 600
+  min-distance-from-center: 200
+  max-distance-from-center: 350
+  min-distance-between-zones: 240
+  min-spawn-distance-from-zones: 180
+  assigned-extracts-per-raid: 2
 
 # Commands blocked while inside any Extraction World (lowercase, without leading /)
 blocked-commands:

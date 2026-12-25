@@ -100,6 +100,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private double zoneRadius;
     private int zoneMinDist;
     private int zoneMaxDist;
+    private int zoneMinSeparation;
+    private int minSpawnDistFromZones;
+    private int assignedExtractsPerRaid;
     private final Set<String> blockedCommands = new HashSet<>();
 
     private boolean autoResetEnabled;
@@ -184,16 +187,19 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         this.worldName = getConfig().getString("world", "mining_world").trim();
         this.exitWorldName = getConfig().getString("exit-world", "world").trim();
         this.exitUseWorldSpawn = getConfig().getBoolean("exit-use-world-spawn", true);
-        this.worldBorderRadius = Math.max(100.0, getConfig().getDouble("world-border-radius", 750.0));
+        this.worldBorderRadius = Math.max(100.0, getConfig().getDouble("world-border-radius", 400.0));
         this.pvpEnabled = getConfig().getBoolean("pvp-enabled", true);
         this.disableKeepInventory = getConfig().getBoolean("disable-keep-inventory", true);
         this.raidDurationSeconds = Math.max(60, getConfig().getInt("raid-duration-seconds", 900));
         this.extractChannelSeconds = Math.max(3, getConfig().getInt("extract-channel-seconds", 10));
 
-        this.zoneCount = Math.max(1, getConfig().getInt("extraction-zones.count", 4));
+        this.zoneCount = Math.max(2, getConfig().getInt("extraction-zones.count", 4));
         this.zoneRadius = Math.max(2.5, getConfig().getDouble("extraction-zones.radius", 5.5));
         this.zoneMinDist = Math.max(50, getConfig().getInt("extraction-zones.min-distance-from-center", 200));
-        this.zoneMaxDist = Math.max(zoneMinDist + 50, getConfig().getInt("extraction-zones.max-distance-from-center", 650));
+        this.zoneMaxDist = Math.max(zoneMinDist + 30, getConfig().getInt("extraction-zones.max-distance-from-center", 350));
+        this.zoneMinSeparation = Math.max(40, getConfig().getInt("extraction-zones.min-distance-between-zones", 240));
+        this.minSpawnDistFromZones = Math.max(40, getConfig().getInt("extraction-zones.min-spawn-distance-from-zones", 180));
+        this.assignedExtractsPerRaid = Math.max(1, Math.min(zoneCount, getConfig().getInt("extraction-zones.assigned-extracts-per-raid", 2)));
 
         blockedCommands.clear();
         for (String cmd : getConfig().getStringList("blocked-commands")) {
@@ -348,7 +354,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
 
             long elapsedSec = (now - s.enteredAtMs) / 1000L;
             long raidRemaining = Math.max(0L, raidDurationSeconds - elapsedSec);
-            Zone nearest = findNearestZone(p.getLocation());
+            Zone nearest = findNearestAllowedZone(p.getLocation(), s);
 
             // 15-minute Raid Deadline — fail to extract in time = MIA (lose everything!)
             if (raidRemaining <= 0L) {
@@ -369,8 +375,18 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.9f, 0.6f);
             }
 
-            // Extraction Zones are open immediately — hold inside for extractChannelSeconds to escape!
+            // Extraction Zones are open immediately for the player's assigned (opposite-side) extracts!
             Zone inside = findZoneContaining(p.getLocation());
+            if (inside != null && !s.isZoneAllowed(inside)) {
+                if (s.lastClosedZoneWarn != inside) {
+                    s.lastClosedZoneWarn = inside;
+                    p.sendMessage(color("&8[&6Extraction&8] &c" + inside.label
+                        + " is CLOSED for your raid! &7Check &e/extract zones &7for your open extracts on the opposite side of the map."));
+                }
+                inside = null;
+            } else if (inside == null) {
+                s.lastClosedZoneWarn = null;
+            }
             if (inside != null) {
                 if (s.channelingZone != inside) {
                     s.channelingZone = inside;
@@ -494,11 +510,18 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         World current = p.getWorld();
         World activeWorld = getMiningWorld();
 
-        // If player stepped through the Lobby Portal into base mining_world, redirect to today's active dimension (e.g. Nether/End)
+        // If player stepped through the Lobby Portal into base mining_world, redirect to a smart random drop in today's active dimension
         if (activeWorld != null && current.getName().equalsIgnoreCase(worldName)
-            && !current.getName().equalsIgnoreCase(activeWorld.getName())) {
-            Bukkit.getScheduler().runTask(this, () -> p.teleport(findSafeRandomEntry(activeWorld)));
-            return;
+            && !isMiningWorld(event.getFrom())) {
+            // Always randomize portal entry so players never spawn-camp the portal or spawn next to an extract
+            if (!sessions.containsKey(p.getUniqueId())) {
+                Bukkit.getScheduler().runTask(this, () -> {
+                    Location smartDrop = findSafeRandomEntry(activeWorld);
+                    startRaidSession(p, true, smartDrop);
+                    p.teleport(smartDrop);
+                });
+                return;
+            }
         }
 
         boolean nowIn = isMiningWorld(current);
@@ -810,23 +833,70 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private void generateRandomZones() {
         activeZones.clear();
         String[] labels = { "Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel" };
+        World w = getMiningWorld();
+        boolean isEnd = w != null && w.getEnvironment() == World.Environment.THE_END;
+        int minD = isEnd ? 55 : zoneMinDist;
+        int maxD = isEnd ? 110 : zoneMaxDist;
+        double minSepSq = isEnd ? (70.0 * 70.0) : ((double) zoneMinSeparation * zoneMinSeparation);
+
         for (int i = 0; i < zoneCount; i++) {
-            double angle = (2.0 * Math.PI * i) / zoneCount + (rng.nextDouble() * 0.7 - 0.35);
-            double dist = zoneMinDist + rng.nextDouble() * Math.max(10, zoneMaxDist - zoneMinDist);
-            double zx = Math.round(Math.cos(angle) * dist) + 0.5;
-            double zz = Math.round(Math.sin(angle) * dist) + 0.5;
+            double bestX = 0.5;
+            double bestZ = 0.5;
+            double bestMinDistSq = -1.0;
+
+            // Rejection sampling: try up to 40 candidates to guarantee zones are well-spaced apart
+            for (int attempt = 0; attempt < 40; attempt++) {
+                double baseAngle = (2.0 * Math.PI * i) / zoneCount;
+                double jitter = (rng.nextDouble() * 0.9 - 0.45);
+                double angle = baseAngle + jitter;
+                double dist = minD + rng.nextDouble() * Math.max(10, maxD - minD);
+                double cx = Math.round(Math.cos(angle) * dist) + 0.5;
+                double cz = Math.round(Math.sin(angle) * dist) + 0.5;
+
+                double nearestOtherSq = Double.MAX_VALUE;
+                for (Zone existing : activeZones) {
+                    double dSq = (existing.x - cx) * (existing.x - cx) + (existing.z - cz) * (existing.z - cz);
+                    if (dSq < nearestOtherSq) nearestOtherSq = dSq;
+                }
+                if (nearestOtherSq >= minSepSq) {
+                    bestX = cx;
+                    bestZ = cz;
+                    break;
+                }
+                if (nearestOtherSq > bestMinDistSq) {
+                    bestMinDistSq = nearestOtherSq;
+                    bestX = cx;
+                    bestZ = cz;
+                }
+            }
             String label = "Extract " + (i < labels.length ? labels[i] : ("#" + (i + 1)));
-            activeZones.add(new Zone(label, zx, zz));
+            activeZones.add(new Zone(label, bestX, bestZ));
         }
     }
 
     // -------------------- Raid Session Helpers --------------------
 
     private RaidSession startRaidSession(Player p, boolean announce) {
+        return startRaidSession(p, announce, p.getLocation());
+    }
+
+    private RaidSession startRaidSession(Player p, boolean announce, Location spawnLoc) {
         RaidSession existing = sessions.get(p.getUniqueId());
         if (existing != null) return existing;
 
         RaidSession s = new RaidSession(System.currentTimeMillis());
+        // Assign the farthest Extraction Zones (opposite side of the map from spawn, true Tarkov style!)
+        List<Zone> sorted = new ArrayList<>(activeZones);
+        sorted.sort((a, b) -> {
+            double da = (a.x - spawnLoc.getX()) * (a.x - spawnLoc.getX()) + (a.z - spawnLoc.getZ()) * (a.z - spawnLoc.getZ());
+            double db = (b.x - spawnLoc.getX()) * (b.x - spawnLoc.getX()) + (b.z - spawnLoc.getZ()) * (b.z - spawnLoc.getZ());
+            return Double.compare(db, da); // farthest first
+        });
+        int count = Math.min(assignedExtractsPerRaid, sorted.size());
+        for (int i = 0; i < count; i++) {
+            s.allowedZones.add(sorted.get(i).label);
+        }
+
         s.bossBar = Bukkit.createBossBar(color("&cExtraction Raid Active"), BarColor.RED, BarStyle.SOLID);
         s.bossBar.addPlayer(p);
         sessions.put(p.getUniqueId(), s);
@@ -842,8 +912,8 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             if (disableKeepInventory) {
                 p.sendMessage(color("&7• &cStakes: &fItem Insurance is &cDISABLED &fhere — die or run out of time and you drop everything!"));
             }
-            p.sendMessage(color("&7• &aHow to Escape: &fReach any glowing &eExtraction Zone &f(&e/extract zones&f) and hold &e"
-                + extractChannelSeconds + "s&f! &8(Escape commands & portals disabled)"));
+            p.sendMessage(color("&7• &aYour Open Extracts: &e" + String.join("&7, &e", s.allowedZones)
+                + " &8(&f/extract zones &8for coords; hold &e" + extractChannelSeconds + "s&8)"));
             p.sendMessage(color("&8&m-----------------------------------------------------"));
             p.playSound(p.getLocation(), Sound.AMBIENT_CAVE, 0.9f, 0.8f);
         }
@@ -865,6 +935,22 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         s.bossBar.setTitle(color(title));
         s.bossBar.setColor(color);
         s.bossBar.setProgress(Math.max(0.0, Math.min(1.0, progress)));
+    }
+
+    private Zone findNearestAllowedZone(Location loc, RaidSession s) {
+        Zone best = null;
+        double bestDistSq = Double.MAX_VALUE;
+        for (Zone z : activeZones) {
+            if (s != null && !s.isZoneAllowed(z)) continue;
+            double dx = z.x - loc.getX();
+            double dz = z.z - loc.getZ();
+            double dSq = dx * dx + dz * dz;
+            if (dSq < bestDistSq) {
+                bestDistSq = dSq;
+                best = z;
+            }
+        }
+        return best != null ? best : findNearestZone(loc);
     }
 
     private Zone findNearestZone(Location loc) {
@@ -895,34 +981,71 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     }
 
     private Location findSafeRandomEntry(World w) {
-        int maxR = w.getEnvironment() == World.Environment.THE_END
-            ? 90
-            : Math.max(60, (int) (worldBorderRadius * 0.55));
-        for (int attempt = 0; attempt < 40; attempt++) {
+        boolean isEnd = w.getEnvironment() == World.Environment.THE_END;
+        int maxR = isEnd ? 95 : Math.max(60, (int) (worldBorderRadius * 0.85));
+        double minZoneDistSq = isEnd ? (55.0 * 55.0) : ((double) minSpawnDistFromZones * minSpawnDistFromZones);
+        double minPlayerDistSq = 60.0 * 60.0;
+
+        Location fallback = null;
+        double fallbackScore = -1.0;
+
+        for (int attempt = 0; attempt < 60; attempt++) {
             int x = rng.nextInt(maxR * 2) - maxR;
             int z = rng.nextInt(maxR * 2) - maxR;
-            if (w.getEnvironment() == World.Environment.NETHER) {
-                for (int y = 95; y >= 34; y--) {
-                    Block feet = w.getBlockAt(x, y, z);
-                    Block head = w.getBlockAt(x, y + 1, z);
-                    Block ground = w.getBlockAt(x, y - 1, z);
-                    Material gm = ground.getType();
-                    if (feet.getType() == Material.AIR && head.getType() == Material.AIR
-                        && gm.isSolid() && gm != Material.LAVA && gm != Material.MAGMA_BLOCK && gm != Material.FIRE) {
-                        return new Location(w, x + 0.5, y, z + 0.5);
-                    }
-                }
-            } else {
-                int y = w.getHighestBlockYAt(x, z);
-                if (y < 10 && w.getEnvironment() == World.Environment.THE_END) continue;
-                Block ground = w.getBlockAt(x, y, z);
-                Material gm = ground.getType();
-                if (gm.isSolid() && gm != Material.LAVA && gm != Material.MAGMA_BLOCK && gm != Material.CACTUS) {
-                    return new Location(w, x + 0.5, y + 1.0, z + 0.5);
+
+            // Check distance from every Extraction Zone
+            double nearestZoneSq = Double.MAX_VALUE;
+            for (Zone zn : activeZones) {
+                double dSq = (zn.x - x) * (zn.x - x) + (zn.z - z) * (zn.z - z);
+                if (dSq < nearestZoneSq) nearestZoneSq = dSq;
+            }
+            // Check distance from other players already in the raid
+            boolean tooCloseToPlayer = false;
+            for (Player other : w.getPlayers()) {
+                double dSq = (other.getLocation().getX() - x) * (other.getLocation().getX() - x)
+                    + (other.getLocation().getZ() - z) * (other.getLocation().getZ() - z);
+                if (dSq < minPlayerDistSq) {
+                    tooCloseToPlayer = true;
+                    break;
                 }
             }
+
+            Location candidate = findSafeVerticalSpot(w, x, z);
+            if (candidate == null) continue;
+
+            if (nearestZoneSq >= minZoneDistSq && !tooCloseToPlayer) {
+                return candidate;
+            }
+            if (nearestZoneSq > fallbackScore) {
+                fallbackScore = nearestZoneSq;
+                fallback = candidate;
+            }
         }
-        return w.getSpawnLocation();
+        return fallback != null ? fallback : w.getSpawnLocation();
+    }
+
+    private Location findSafeVerticalSpot(World w, int x, int z) {
+        if (w.getEnvironment() == World.Environment.NETHER) {
+            for (int y = 95; y >= 34; y--) {
+                Block feet = w.getBlockAt(x, y, z);
+                Block head = w.getBlockAt(x, y + 1, z);
+                Block ground = w.getBlockAt(x, y - 1, z);
+                Material gm = ground.getType();
+                if (feet.getType() == Material.AIR && head.getType() == Material.AIR
+                    && gm.isSolid() && gm != Material.LAVA && gm != Material.MAGMA_BLOCK && gm != Material.FIRE) {
+                    return new Location(w, x + 0.5, y, z + 0.5);
+                }
+            }
+            return null;
+        }
+        int y = w.getHighestBlockYAt(x, z);
+        if (y < 10 && w.getEnvironment() == World.Environment.THE_END) return null;
+        Block ground = w.getBlockAt(x, y, z);
+        Material gm = ground.getType();
+        if (gm.isSolid() && gm != Material.LAVA && gm != Material.MAGMA_BLOCK && gm != Material.CACTUS) {
+            return new Location(w, x + 0.5, y + 1.0, z + 0.5);
+        }
+        return null;
     }
 
     private Location getExitLocation() {
@@ -1036,9 +1159,14 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         }
 
         if (sub.equals("zones")) {
-            sender.sendMessage(color("&6&lActive Extraction Zones &7(" + worldName + "):"));
+            RaidSession s = sender instanceof Player p ? sessions.get(p.getUniqueId()) : null;
+            sender.sendMessage(color("&6&lExtraction Zones &7(" + getActiveWorldName() + ", " + (int) (worldBorderRadius * 2) + "x" + (int) (worldBorderRadius * 2) + "):"));
             for (Zone z : activeZones) {
-                sender.sendMessage(color("&7• &e" + z.label + " &8— &fX: &b" + (int) z.x + "&f, Z: &b" + (int) z.z));
+                String tag = "";
+                if (s != null) {
+                    tag = s.isZoneAllowed(z) ? " &a[OPEN]" : " &8[CLOSED]";
+                }
+                sender.sendMessage(color("&7• &e" + z.label + tag + " &8— &fX: &b" + (int) z.x + "&f, Z: &b" + (int) z.z));
             }
             return true;
         }
@@ -1337,13 +1465,19 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
 
     private static final class RaidSession {
         final long enteredAtMs;
+        final Set<String> allowedZones = new HashSet<>();
         BossBar bossBar;
         Zone channelingZone;
+        Zone lastClosedZoneWarn;
         int channelSeconds;
         long lastWarnSec = -1L;
 
         RaidSession(long enteredAtMs) {
             this.enteredAtMs = enteredAtMs;
+        }
+
+        boolean isZoneAllowed(Zone z) {
+            return allowedZones.isEmpty() || allowedZones.contains(z.label);
         }
     }
 }

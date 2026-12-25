@@ -52,6 +52,12 @@ blocked-commands:
   - mv
   - mvtp
   - lobby
+  - minechess
+  - chess
+  - spleef
+  - tp
+  - teleport
+  - tppos
 
 # Automatic daily world reset & theme rotation (server local time, 24h HH:mm)
 auto-reset:

@@ -35,6 +35,7 @@ import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerPortalEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -448,6 +449,15 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onPlayerPortal(PlayerPortalEvent event) {
+        Player p = event.getPlayer();
+        if (!isMiningWorld(p.getWorld())) return;
+        if (p.hasPermission("grandlandextraction.admin") && p.getGameMode() == GameMode.CREATIVE) return;
+        event.setCancelled(true);
+        p.sendMessage(color("&8[&6Extraction&8] &cPortals are disabled inside the Extraction Mining World! Use an &eExtraction Zone &cto escape."));
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onCommandPreprocess(PlayerCommandPreprocessEvent event) {
         Player p = event.getPlayer();
         if (!isMiningWorld(p.getWorld())) return;
@@ -455,13 +465,20 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
 
         String raw = event.getMessage().trim();
         if (!raw.startsWith("/")) return;
-        String base = raw.substring(1).split("\\s+")[0].toLowerCase(Locale.ROOT);
+        String[] parts = raw.substring(1).split("\\s+");
+        String base = parts[0].toLowerCase(Locale.ROOT);
         int colon = base.indexOf(':');
         if (colon >= 0) base = base.substring(colon + 1);
 
-        if (blockedCommands.contains(base)) {
+        // Also catch "/cmi spawn", "/cmi home", "/cmi warp", etc.
+        String effective = base;
+        if (base.equals("cmi") && parts.length > 1) {
+            effective = parts[1].toLowerCase(Locale.ROOT);
+        }
+
+        if (blockedCommands.contains(base) || blockedCommands.contains(effective)) {
             event.setCancelled(true);
-            p.sendMessage(color("&8[&6Extraction&8] &c/" + base + " is disabled here! Survive the lock-in timer and reach an &eExtraction Zone &cto escape!"));
+            p.sendMessage(color("&8[&6Extraction&8] &c/" + effective + " is disabled here! Survive the lock-in timer and reach an &eExtraction Zone &cto escape!"));
         }
     }
 

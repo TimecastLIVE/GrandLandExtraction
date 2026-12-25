@@ -117,7 +117,7 @@ themes:
     weather: "clear"
     description: "Nether extraction! Ghasts, Blazes, Wither Skeletons & Brutes — 2.5x Ores & Debris!"
     health-multiplier: 1.2
-    damage-multiplier: 1.15
+    damage-multiplier: 1.0
     ore-multiplier: 2.5
     mobs:
       - GHAST
@@ -131,8 +131,8 @@ themes:
     time: 18000
     weather: "clear"
     description: "Perpetual midnight! Wither Skeletons, Cave Spiders, Creepers & Endermen — 3.0x Ores!"
-    health-multiplier: 1.3
-    damage-multiplier: 1.25
+    health-multiplier: 1.25
+    damage-multiplier: 1.0
     ore-multiplier: 3.0
     mobs:
       - WITHER_SKELETON
@@ -147,7 +147,7 @@ themes:
     weather: "thunder"
     description: "Endless midnight thunderstorm! Ghasts, Breezes, Phantoms & Strays — 2.2x Ores!"
     health-multiplier: 1.15
-    damage-multiplier: 1.1
+    damage-multiplier: 1.0
     ore-multiplier: 2.2
     mobs:
       - GHAST
@@ -162,7 +162,7 @@ themes:
     weather: "rain"
     description: "Stormy dusk raid! Ravagers, Vindicators, Pillagers & Witches — 2.2x Ores!"
     health-multiplier: 1.2
-    damage-multiplier: 1.15
+    damage-multiplier: 1.0
     ore-multiplier: 2.2
     mobs:
       - RAVAGER
@@ -176,7 +176,7 @@ themes:
     weather: "clear"
     description: "The End extraction! Shulkers, Endermen, Phantoms & Ghasts — 3.0x Bonus Loot!"
     health-multiplier: 1.25
-    damage-multiplier: 1.2
+    damage-multiplier: 1.0
     ore-multiplier: 3.0
     mobs:
       - SHULKER

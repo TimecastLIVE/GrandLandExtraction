@@ -1389,6 +1389,29 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             return true;
         }
 
+        if (sub.equals("scavtest")) {
+            if (!(sender instanceof Player p)) {
+                sender.sendMessage("Players only.");
+                return true;
+            }
+            if (!p.hasPermission("grandlandextraction.admin")) {
+                p.sendMessage(color("&cNo permission."));
+                return true;
+            }
+            if (testSnapshots.containsKey(p.getUniqueId())) {
+                endRaidSession(p);
+                restoreTestSnapshot(p, true);
+                return true;
+            }
+            World w = getMiningWorld();
+            if (w == null) {
+                p.sendMessage(color("&cExtraction world '" + getActiveWorldName() + "' is not loaded."));
+                return true;
+            }
+            startScavRaid(p, w, false); // isRealScav=false -> pure sandbox test (zero loot kept/dropped!)
+            return true;
+        }
+
         if (sub.equals("scav")) {
             if (!(sender instanceof Player p)) {
                 sender.sendMessage("Players only.");
@@ -1414,7 +1437,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 p.sendMessage(color("&cExtraction world '" + getActiveWorldName() + "' is not loaded."));
                 return true;
             }
-            startScavRaid(p, w);
+            startScavRaid(p, w, true);
             return true;
         }
 
@@ -1536,7 +1559,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         sender.sendMessage(color("&7• &e/extract claim &7— Collect overflow Scav extraction loot"));
         sender.sendMessage(color("&7• &e/extract zones &8| &e/extract vaults &8| &e/extract theme &8| &e/extract status"));
         if (sender.hasPermission("grandlandextraction.admin")) {
-            sender.sendMessage(color("&7• &c/extract test &7— Safe admin test raid (saves real items, gives diamond kit, restores on exit/death)"));
+            sender.sendMessage(color("&7• &c/extract test &8| &c/extract scavtest &7— Safe admin Diamond / Scav test raids (restores real items)"));
             sender.sendMessage(color("&7• &c/extract reset &7— Evacuate, regen world & rotate theme | &c/extract reload"));
         }
         sender.sendMessage(color("&8&m-----------------------------------------------------"));
@@ -1549,6 +1572,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             List<String> opts = new ArrayList<>(Arrays.asList("enter", "scav", "claim", "zones", "vaults", "theme", "status"));
             if (sender.hasPermission("grandlandextraction.admin")) {
                 opts.add("test");
+                opts.add("scavtest");
                 opts.add("givekey");
                 opts.add("reset");
                 opts.add("reload");
@@ -2078,9 +2102,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         });
     }
 
-    private void startScavRaid(Player p, World miningWorld) {
+    private void startScavRaid(Player p, World miningWorld, boolean isRealScav) {
         TestSnapshot snap = new TestSnapshot();
-        snap.isScav = true;
+        snap.isScav = isRealScav;
         snap.contents = p.getInventory().getContents().clone();
         snap.armor = p.getInventory().getArmorContents().clone();
         snap.offhand = p.getInventory().getItemInOffHand() != null ? p.getInventory().getItemInOffHand().clone() : null;
@@ -2141,8 +2165,13 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         p.setFoodLevel(20);
         p.setSaturation(12f);
 
-        p.sendMessage(color("&8[&6Scav Raid&8] &aSaved your real inventory & equipped a random &eScav Loadout&a! "
-            + "&7Extract alive to keep everything you loot — die and your real gear is still safe!"));
+        if (isRealScav) {
+            p.sendMessage(color("&8[&6Scav Raid&8] &aSaved your real inventory & equipped a random &eScav Loadout&a! "
+                + "&7Extract alive to keep everything you loot — die and your real gear is still safe!"));
+        } else {
+            p.sendMessage(color("&8[&6Scav Test&8] &aSaved your real inventory & equipped a random &eScav Test Loadout&a! "
+                + "&7Zero loot kept or dropped — real gear auto-restores on extract, death, or &e/extract scavtest&7."));
+        }
 
         // Scav command always drops SOLO
         findSafeRandomEntryAsync(miningWorld, true, 6, drop -> {

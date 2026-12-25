@@ -1082,6 +1082,51 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         return null;
     }
 
+    private int[] pickLootXZ(World w) {
+        boolean isEnd = w.getEnvironment() == World.Environment.THE_END;
+        // Concentrate Loot Caches & Locked Vaults in the central hot zone (0..45% of border), far from outer-rim extracts!
+        int maxR = isEnd ? 55 : Math.max(80, (int) (worldBorderRadius * 0.45));
+        double minZoneDistSq = isEnd ? (50.0 * 50.0) : (300.0 * 300.0);
+
+        int bestX = 0, bestZ = 0;
+        double bestScore = -1.0;
+
+        for (int attempt = 0; attempt < 60; attempt++) {
+            int x = rng.nextInt(maxR * 2) - maxR;
+            int z = rng.nextInt(maxR * 2) - maxR;
+            double nearestZoneSq = Double.MAX_VALUE;
+            for (Zone zn : activeZones) {
+                double dSq = (zn.x - x) * (zn.x - x) + (zn.z - z) * (zn.z - z);
+                if (dSq < nearestZoneSq) nearestZoneSq = dSq;
+            }
+            if (nearestZoneSq >= minZoneDistSq) {
+                return new int[]{ x, z };
+            }
+            if (nearestZoneSq > bestScore) {
+                bestScore = nearestZoneSq;
+                bestX = x;
+                bestZ = z;
+            }
+        }
+        return new int[]{ bestX, bestZ };
+    }
+
+    private void findSafeLootSpotAsync(World w, int retriesLeft, java.util.function.Consumer<Location> callback) {
+        int[] xz = pickLootXZ(w);
+        int x = xz[0];
+        int z = xz[1];
+        w.getChunkAtAsync(x >> 4, z >> 4).thenAccept(chunk ->
+            Bukkit.getScheduler().runTask(this, () -> {
+                Location candidate = findSafeVerticalSpot(w, x, z);
+                if (candidate != null) {
+                    callback.accept(candidate);
+                } else if (retriesLeft > 0) {
+                    findSafeLootSpotAsync(w, retriesLeft - 1, callback);
+                }
+            })
+        );
+    }
+
     private int[] pickSmartXZ(World w, boolean avoidPlayers) {
         boolean isEnd = w.getEnvironment() == World.Environment.THE_END;
         int maxR = isEnd ? 95 : Math.max(60, (int) (worldBorderRadius * 0.85));
@@ -1534,7 +1579,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             for (int i = 0; i < vaultCountPerTier; i++) {
                 final String t = tier;
                 Bukkit.getScheduler().runTaskLater(this, () ->
-                    findSafeRandomEntryAsync(w, false, 6, loc -> {
+                    findSafeLootSpotAsync(w, 6, loc -> {
                         Block base = loc.getBlock().getRelative(0, -1, 0);
                         Block chestBlock = loc.getBlock();
                         base.setType(t.equals("marked") ? Material.GILDED_BLACKSTONE : Material.CHISELED_DEEPSLATE, false);
@@ -1552,7 +1597,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
 
         for (int i = 0; i < lootCacheCount; i++) {
             Bukkit.getScheduler().runTaskLater(this, () ->
-                findSafeRandomEntryAsync(w, false, 6, loc -> {
+                findSafeLootSpotAsync(w, 6, loc -> {
                     Block barrelBlock = loc.getBlock();
                     barrelBlock.setType(Material.BARREL, false);
                     if (barrelBlock.getState() instanceof Barrel barrel) {

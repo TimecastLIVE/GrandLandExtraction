@@ -53,6 +53,7 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.EnchantmentStorageMeta;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataContainer;
@@ -2127,31 +2128,31 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         Material l = legs[rng.nextInt(legs.length)];
         Material b = boots[rng.nextInt(boots.length)];
         p.getInventory().setArmorContents(new ItemStack[]{
-            b != null ? new ItemStack(b) : null,
-            l != null ? new ItemStack(l) : null,
-            new ItemStack(c),
-            h != null ? new ItemStack(h) : null
+            b != null ? makeScavGear(b) : null,
+            l != null ? makeScavGear(l) : null,
+            makeScavGear(c),
+            h != null ? makeScavGear(h) : null
         });
 
         if (rng.nextDouble() < 0.45) {
-            p.getInventory().setItemInOffHand(new ItemStack(Material.SHIELD));
+            p.getInventory().setItemInOffHand(makeScavGear(Material.SHIELD));
         }
 
-        // Random primary weapon
+        // Random primary weapon (beaten-up 35%-70% durability, true Tarkov Scav style!)
         int wRoll = rng.nextInt(4);
         if (wRoll == 0) {
-            p.getInventory().setItem(0, new ItemStack(Material.IRON_SWORD));
+            p.getInventory().setItem(0, makeScavGear(Material.IRON_SWORD));
         } else if (wRoll == 1) {
-            p.getInventory().setItem(0, new ItemStack(Material.STONE_SWORD));
-            p.getInventory().setItem(1, new ItemStack(Material.BOW));
+            p.getInventory().setItem(0, makeScavGear(Material.STONE_SWORD));
+            p.getInventory().setItem(1, makeScavGear(Material.BOW));
             p.getInventory().setItem(8, new ItemStack(Material.ARROW, 16 + rng.nextInt(17)));
         } else if (wRoll == 2) {
-            p.getInventory().setItem(0, new ItemStack(Material.IRON_AXE));
+            p.getInventory().setItem(0, makeScavGear(Material.IRON_AXE));
         } else {
-            p.getInventory().setItem(0, new ItemStack(Material.STONE_SWORD));
+            p.getInventory().setItem(0, makeScavGear(Material.STONE_SWORD));
         }
 
-        p.getInventory().setItem(2, new ItemStack(rng.nextBoolean() ? Material.IRON_PICKAXE : Material.STONE_PICKAXE));
+        p.getInventory().setItem(2, makeScavGear(rng.nextBoolean() ? Material.IRON_PICKAXE : Material.STONE_PICKAXE));
         Material[] foods = { Material.BREAD, Material.BAKED_POTATO, Material.COOKED_CHICKEN };
         p.getInventory().setItem(3, new ItemStack(foods[rng.nextInt(foods.length)], 8 + rng.nextInt(9)));
         p.getInventory().setItem(4, new ItemStack(Material.TORCH, 16 + rng.nextInt(17)));
@@ -2179,6 +2180,19 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 p.teleport(drop);
             }
         });
+    }
+
+    private ItemStack makeScavGear(Material mat) {
+        ItemStack it = new ItemStack(mat);
+        int maxDur = mat.getMaxDurability();
+        if (maxDur > 10 && it.getItemMeta() instanceof Damageable dmg) {
+            // Leave 35% to 70% durability remaining (damage = 30% to 65% of max)
+            double damageFrac = 0.30 + (rng.nextDouble() * 0.35);
+            int damage = Math.max(1, Math.min(maxDur - 5, (int) Math.round(maxDur * damageFrac)));
+            dmg.setDamage(damage);
+            it.setItemMeta((ItemMeta) dmg);
+        }
+        return it;
     }
 
     private List<ItemStack> collectAllPlayerItems(Player p) {

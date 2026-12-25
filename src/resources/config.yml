@@ -98,7 +98,7 @@ ore-bonus:
 # Raid Loot Caches, Locked Vaults & Multi-Use Extraction Keys (tradeable on /flea!)
 raid-loot:
   enabled: true
-  cache-count: 16
+  cache-count: 30
   vaults-per-tier: 2
   cache-key-chance: 0.20
   mob-key-chance: 0.06

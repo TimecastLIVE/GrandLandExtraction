@@ -321,13 +321,22 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         }
     }
 
+    private double[] getBorderCenter(World w) {
+        // Put The End raids out in the massive Outer End Islands (2000, 2000) instead of the tiny main island!
+        if (w != null && w.getEnvironment() == World.Environment.THE_END) {
+            return new double[]{ 2000.0, 2000.0 };
+        }
+        return new double[]{ 0.0, 0.0 };
+    }
+
     private void applyWorldSettings() {
         World w = getMiningWorld();
         if (w == null) return;
         w.setPVP(pvpEnabled);
         w.setDifficulty(Difficulty.HARD);
+        double[] center = getBorderCenter(w);
         WorldBorder border = w.getWorldBorder();
-        border.setCenter(0.0, 0.0);
+        border.setCenter(center[0], center[1]);
         border.setSize(worldBorderRadius * 2.0);
 
         if (w.getEnvironment() == World.Environment.THE_END) {
@@ -398,13 +407,13 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             }
         }
 
-        // Subtle glowing aura on nearby Locked Vaults & Loot Caches (within 24 blocks)
+        // Subtle glowing aura on nearby Locked Vaults & Loot Caches
         if (lootEnabled) {
             for (VaultRecord v : activeVaults.values()) {
                 if (v.unlocked) continue;
                 Location vLoc = new Location(w, v.x + 0.5, v.y + 1.1, v.z + 0.5);
                 for (Player p : players) {
-                    if (p.getLocation().distanceSquared(vLoc) <= 28.0 * 28.0) {
+                    if (p.getLocation().distanceSquared(vLoc) <= 32.0 * 32.0) {
                         w.spawnParticle(v.tier.equals("marked") ? Particle.PORTAL : Particle.SOUL_FIRE_FLAME,
                             vLoc, 6, 0.35, 0.4, 0.35, 0.02);
                         break;
@@ -414,7 +423,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             for (int[] c : activeCaches) {
                 Location cLoc = new Location(w, c[0] + 0.5, c[1] + 1.0, c[2] + 0.5);
                 for (Player p : players) {
-                    if (p.getLocation().distanceSquared(cLoc) <= 20.0 * 20.0) {
+                    if (p.getLocation().distanceSquared(cLoc) <= 28.0 * 28.0) {
                         w.spawnParticle(Particle.FLAME, cLoc, 2, 0.25, 0.2, 0.25, 0.01);
                         break;
                     }
@@ -929,14 +938,14 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         activeZones.clear();
         String[] labels = { "Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel" };
         World w = getMiningWorld();
-        boolean isEnd = w != null && w.getEnvironment() == World.Environment.THE_END;
-        int minD = isEnd ? 55 : zoneMinDist;
-        int maxD = isEnd ? 110 : zoneMaxDist;
-        double minSepSq = isEnd ? (70.0 * 70.0) : ((double) zoneMinSeparation * zoneMinSeparation);
+        double[] center = getBorderCenter(w);
+        int minD = zoneMinDist;
+        int maxD = zoneMaxDist;
+        double minSepSq = (double) zoneMinSeparation * zoneMinSeparation;
 
         for (int i = 0; i < zoneCount; i++) {
-            double bestX = 0.5;
-            double bestZ = 0.5;
+            double bestX = center[0] + 0.5;
+            double bestZ = center[1] + 0.5;
             double bestMinDistSq = -1.0;
 
             // Rejection sampling: try up to 40 candidates to guarantee zones are well-spaced apart
@@ -945,8 +954,8 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 double jitter = (rng.nextDouble() * 0.9 - 0.45);
                 double angle = baseAngle + jitter;
                 double dist = minD + rng.nextDouble() * Math.max(10, maxD - minD);
-                double cx = Math.round(Math.cos(angle) * dist) + 0.5;
-                double cz = Math.round(Math.sin(angle) * dist) + 0.5;
+                double cx = Math.round(center[0] + Math.cos(angle) * dist) + 0.5;
+                double cz = Math.round(center[1] + Math.sin(angle) * dist) + 0.5;
 
                 double nearestOtherSq = Double.MAX_VALUE;
                 for (Zone existing : activeZones) {
@@ -1085,17 +1094,17 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     }
 
     private int[] pickLootXZ(World w) {
-        boolean isEnd = w.getEnvironment() == World.Environment.THE_END;
-        // Concentrate Loot Caches & Locked Vaults in the central hot zone (0..45% of border), far from outer-rim extracts!
-        int maxR = isEnd ? 55 : Math.max(80, (int) (worldBorderRadius * 0.45));
-        double minZoneDistSq = isEnd ? (50.0 * 50.0) : (300.0 * 300.0);
+        // Spread Loot Caches & Vaults all over the map (0..85% radius), strictly kept >=300m away from every Extraction Zone!
+        double[] center = getBorderCenter(w);
+        int maxR = Math.max(80, (int) (worldBorderRadius * 0.85));
+        double minZoneDistSq = 300.0 * 300.0;
 
-        int bestX = 0, bestZ = 0;
+        int bestX = (int) center[0], bestZ = (int) center[1];
         double bestScore = -1.0;
 
         for (int attempt = 0; attempt < 60; attempt++) {
-            int x = rng.nextInt(maxR * 2) - maxR;
-            int z = rng.nextInt(maxR * 2) - maxR;
+            int x = (int) center[0] + rng.nextInt(maxR * 2) - maxR;
+            int z = (int) center[1] + rng.nextInt(maxR * 2) - maxR;
             double nearestZoneSq = Double.MAX_VALUE;
             for (Zone zn : activeZones) {
                 double dSq = (zn.x - x) * (zn.x - x) + (zn.z - z) * (zn.z - z);
@@ -1130,17 +1139,17 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     }
 
     private int[] pickSmartXZ(World w, boolean avoidPlayers) {
-        boolean isEnd = w.getEnvironment() == World.Environment.THE_END;
-        int maxR = isEnd ? 95 : Math.max(60, (int) (worldBorderRadius * 0.85));
-        double minZoneDistSq = isEnd ? (55.0 * 55.0) : ((double) minSpawnDistFromZones * minSpawnDistFromZones);
+        double[] center = getBorderCenter(w);
+        int maxR = Math.max(60, (int) (worldBorderRadius * 0.85));
+        double minZoneDistSq = (double) minSpawnDistFromZones * minSpawnDistFromZones;
         double minPlayerDistSq = 60.0 * 60.0;
 
-        int bestX = 0, bestZ = 0;
+        int bestX = (int) center[0], bestZ = (int) center[1];
         double bestScore = -1.0;
 
         for (int attempt = 0; attempt < 60; attempt++) {
-            int x = rng.nextInt(maxR * 2) - maxR;
-            int z = rng.nextInt(maxR * 2) - maxR;
+            int x = (int) center[0] + rng.nextInt(maxR * 2) - maxR;
+            int z = (int) center[1] + rng.nextInt(maxR * 2) - maxR;
 
             double nearestZoneSq = Double.MAX_VALUE;
             for (Zone zn : activeZones) {

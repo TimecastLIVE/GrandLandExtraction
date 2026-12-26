@@ -387,6 +387,8 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         Theme t = getActiveTheme();
         if (t != null && w.getEnvironment() == World.Environment.NORMAL) {
             if (t.fixedTime >= 0L) {
+                w.setGameRuleValue("doDaylightCycle", "false");
+                Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "mv gamerule advance_time false " + w.getName());
                 w.setTime(t.fixedTime);
             }
             if (t.weather.equals("thunder")) {
@@ -1680,6 +1682,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                     int[] c = activeCaches.get(i);
                     if (c[0] == b.getX() && c[1] == b.getY() && c[2] == b.getZ()) {
                         activeCaches.remove(i);
+                        saveState();
                         if (rng.nextDouble() < 0.45) {
                             spawnThemeThreatNear(event.getPlayer(), true);
                         }
@@ -2030,6 +2033,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             fillLootCache(barrel.getInventory());
         }
         activeCaches.add(new int[]{ x, y, z });
+        saveState();
     }
 
     private Material[] poiPalette(World w) {
@@ -2987,6 +2991,19 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 activeVaults.put(vaultKey(v.world, v.x, v.y, v.z), v);
             }
         }
+        activeCaches.clear();
+        for (String s : yml.getStringList("caches")) {
+            String[] parts = s.split(",");
+            if (parts.length == 3) {
+                try {
+                    activeCaches.add(new int[]{
+                        Integer.parseInt(parts[0].trim()),
+                        Integer.parseInt(parts[1].trim()),
+                        Integer.parseInt(parts[2].trim())
+                    });
+                } catch (NumberFormatException ignored) {}
+            }
+        }
     }
 
     private void saveState() {
@@ -3010,6 +3027,11 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             yml.set(base + "tier", v.tier);
             yml.set(base + "unlocked", v.unlocked);
         }
+        List<String> cacheList = new ArrayList<>();
+        for (int[] c : activeCaches) {
+            cacheList.add(c[0] + "," + c[1] + "," + c[2]);
+        }
+        yml.set("caches", cacheList);
         try {
             if (!getDataFolder().exists()) getDataFolder().mkdirs();
             yml.save(stateFile);

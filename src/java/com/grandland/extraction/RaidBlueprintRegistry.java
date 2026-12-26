@@ -798,7 +798,12 @@ final class RaidBlueprintRegistry {
     }
 
     private static Enchantment ench(String key) {
-        return org.bukkit.Registry.ENCHANTMENT.get(NamespacedKey.minecraft(key));
+        for (Enchantment e : Enchantment.values()) {
+            if (e != null && e.getKey().getKey().equalsIgnoreCase(key)) {
+                return e;
+            }
+        }
+        return null;
     }
 
     private static void addDynamic(Rarity rarity, String matName, String name, Object... enchPairs) {

@@ -388,7 +388,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         if (t != null && w.getEnvironment() == World.Environment.NORMAL) {
             if (t.fixedTime >= 0L) {
                 w.setGameRuleValue("doDaylightCycle", "false");
-                Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "mv gamerule advance_time false " + w.getName());
+                Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "mv gamerule set advance_time false " + w.getName());
                 w.setTime(t.fixedTime);
             }
             if (t.weather.equals("thunder")) {

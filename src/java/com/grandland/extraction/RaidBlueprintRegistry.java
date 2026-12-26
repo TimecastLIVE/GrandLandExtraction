@@ -348,7 +348,7 @@ final class RaidBlueprintRegistry {
         add(Rarity.LEGENDARY, Material.NETHERITE_SWORD, "Brimstone Edge", Enchantment.DAMAGE_ALL, 5, Enchantment.DAMAGE_ARTHROPODS, 5, Enchantment.FIRE_ASPECT, 3, Enchantment.DURABILITY, 4, Enchantment.MENDING, 1);
         add(Rarity.LEGENDARY, Material.NETHERITE_SWORD, "Pale Harvester", Enchantment.DAMAGE_ALL, 6, Enchantment.DAMAGE_UNDEAD, 6, Enchantment.LOOT_BONUS_MOBS, 3, Enchantment.MENDING, 1);
         // Ultimate (4) - exclusive mythic
-        add(Rarity.ULTIMATE, Material.NETHERITE_SWORD, "Sovereign of Ash", Enchantment.DAMAGE_ALL, 6, Enchantment.DAMAGE_UNDEAD, 6, Enchantment.FIRE_ASPECT, 3, Enchantment.LOOT_BONUS_MOBS, 3, Enchantment.DURABILITY, 4, Enchantment.MENDING, 1);
+        add(Rarity.ULTIMATE, Material.NETHERITE_SWORD, "Sovereign of Ash", Enchantment.DAMAGE_ALL, 6, Enchantment.DAMAGE_UNDEAD, 6, Enchantment.FIRE_ASPECT, 3, Enchantment.LOOT_BONUS_MOBS, 4, Enchantment.SWEEPING_EDGE, 4, Enchantment.DURABILITY, 4, Enchantment.MENDING, 1);
         add(Rarity.ULTIMATE, Material.NETHERITE_SWORD, "The Last Extraction", Enchantment.DAMAGE_ALL, 7, Enchantment.DAMAGE_UNDEAD, 5, Enchantment.SWEEPING_EDGE, 4, Enchantment.KNOCKBACK, 2, Enchantment.DURABILITY, 4, Enchantment.MENDING, 1);
         add(Rarity.ULTIMATE, Material.NETHERITE_SWORD, "Eclipse Fang", Enchantment.DAMAGE_ALL, 6, Enchantment.DAMAGE_ARTHROPODS, 6, Enchantment.FIRE_ASPECT, 3, Enchantment.LOOT_BONUS_MOBS, 4, Enchantment.DURABILITY, 3, Enchantment.MENDING, 1);
         add(Rarity.ULTIMATE, Material.NETHERITE_SWORD, "Crownbreaker", Enchantment.DAMAGE_ALL, 6, Enchantment.DAMAGE_UNDEAD, 6, Enchantment.DAMAGE_ARTHROPODS, 6, Enchantment.SWEEPING_EDGE, 4, Enchantment.DURABILITY, 4, Enchantment.MENDING, 1);

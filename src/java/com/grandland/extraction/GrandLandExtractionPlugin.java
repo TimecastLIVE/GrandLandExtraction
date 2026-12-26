@@ -2412,6 +2412,68 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         return tagFoundInRaid(it, "Marked Room");
     }
 
+    private boolean isBlueprintArtifact(ItemStack item) {
+        if (item == null || item.getType() == Material.AIR || !item.hasItemMeta()) return false;
+        ItemMeta meta = item.getItemMeta();
+        return meta != null && meta.getPersistentDataContainer().has(firBlueprintPdc, PersistentDataType.STRING);
+    }
+
+    private boolean isValidRepairMaterial(Material gear, Material mat) {
+        if (gear == null || mat == null) return false;
+        String n = gear.name();
+        if (n.startsWith("IRON_")) return mat == Material.IRON_INGOT;
+        if (n.startsWith("DIAMOND_")) return mat == Material.DIAMOND;
+        if (n.startsWith("NETHERITE_")) return mat == Material.NETHERITE_INGOT;
+        if (gear == Material.BOW || gear == Material.CROSSBOW) return mat == Material.STRING;
+        if (gear == Material.TRIDENT) return mat == Material.PRISMARINE_SHARD;
+        return false;
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onPrepareGrindstone(org.bukkit.event.inventory.PrepareGrindstoneEvent event) {
+        org.bukkit.inventory.GrindstoneInventory inv = event.getInventory();
+        if (isBlueprintArtifact(inv.getItem(0)) || isBlueprintArtifact(inv.getItem(1))) {
+            event.setResult(null);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onPrepareCraft(org.bukkit.event.inventory.PrepareItemCraftEvent event) {
+        for (ItemStack item : event.getInventory().getMatrix()) {
+            if (isBlueprintArtifact(item)) {
+                event.getInventory().setResult(null);
+                return;
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onPrepareAnvil(org.bukkit.event.inventory.PrepareAnvilEvent event) {
+        org.bukkit.inventory.AnvilInventory inv = event.getInventory();
+        ItemStack left = inv.getItem(0);
+        ItemStack right = inv.getItem(1);
+        boolean leftArt = isBlueprintArtifact(left);
+        boolean rightArt = isBlueprintArtifact(right);
+        if (!leftArt && !rightArt) return;
+
+        // Only allow safe material ingot repair on slot 0 (preserves over-max enchants, illegal combos, name, lore & PDC tags!)
+        if (leftArt && right != null && isValidRepairMaterial(left.getType(), right.getType())
+                && left.getItemMeta() instanceof org.bukkit.inventory.meta.Damageable dmg
+                && dmg.getDamage() > 0) {
+            ItemStack repaired = left.clone();
+            org.bukkit.inventory.meta.Damageable repDmg = (org.bukkit.inventory.meta.Damageable) repaired.getItemMeta();
+            int perUnit = Math.max(1, left.getType().getMaxDurability() / 4);
+            int maxRepair = perUnit * right.getAmount();
+            repDmg.setDamage(Math.max(0, dmg.getDamage() - maxRepair));
+            repaired.setItemMeta((ItemMeta) repDmg);
+            event.setResult(repaired);
+            inv.setRepairCost(3);
+            return;
+        }
+        // Block adding Enchanted Books, combining two items, renaming, or putting an artifact in slot 1
+        event.setResult(null);
+    }
+
     private void recordRollTelemetry(String containerTier, ItemStack item) {
         if (statsManager == null || item == null || !item.hasItemMeta()) return;
         ItemMeta m = item.getItemMeta();

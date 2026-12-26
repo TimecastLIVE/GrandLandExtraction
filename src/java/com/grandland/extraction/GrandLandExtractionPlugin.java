@@ -454,16 +454,16 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 for (Player p : players) {
                     if (p.getLocation().distanceSquared(vLoc) <= 72.0 * 72.0) {
                         Particle mainP = v.tier.equals("marked") ? Particle.PORTAL : Particle.SOUL_FIRE_FLAME;
-                        // Swirling ring around vault top
+                        // Swirling ring around vault top (force=true so visible up to 72+ blocks!)
                         for (int k = 0; k < 4; k++) {
                             double a = angle + (k * Math.PI / 2.0);
-                            w.spawnParticle(mainP, vLoc.clone().add(Math.cos(a) * 0.7, 0.1, Math.sin(a) * 0.7), 2, 0.05, 0.05, 0.05, 0.01);
+                            w.spawnParticle(mainP, vLoc.clone().add(Math.cos(a) * 0.7, 0.1, Math.sin(a) * 0.7), 2, 0.05, 0.05, 0.05, 0.01, null, true);
                         }
                         // Tall vertical beacon column (10 blocks high)
                         for (double dy = 1.0; dy <= 10.0; dy += 1.5) {
-                            w.spawnParticle(mainP, vLoc.clone().add(0, dy, 0), 2, 0.12, 0.25, 0.12, 0.01);
+                            w.spawnParticle(mainP, vLoc.clone().add(0, dy, 0), 2, 0.12, 0.25, 0.12, 0.01, null, true);
                         }
-                        w.spawnParticle(Particle.END_ROD, vLoc.clone().add(0, 5.0, 0), 3, 0.15, 2.5, 0.15, 0.01);
+                        w.spawnParticle(Particle.END_ROD, vLoc.clone().add(0, 5.0, 0), 3, 0.15, 2.5, 0.15, 0.01, null, true);
                         break;
                     }
                 }
@@ -471,17 +471,17 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             for (int[] c : activeCaches) {
                 Location cLoc = new Location(w, c[0] + 0.5, c[1] + 1.05, c[2] + 0.5);
                 for (Player p : players) {
-                    if (p.getLocation().distanceSquared(cLoc) <= 64.0 * 64.0) {
-                        // Swirling gold/flame halo above barrel
+                    if (p.getLocation().distanceSquared(cLoc) <= 80.0 * 80.0) {
+                        // Swirling gold/flame halo above barrel (force=true so visible up to 80 blocks!)
                         for (int k = 0; k < 3; k++) {
                             double a = angle + (k * Math.PI * 2.0 / 3.0);
-                            w.spawnParticle(Particle.FLAME, cLoc.clone().add(Math.cos(a) * 0.55, 0.05, Math.sin(a) * 0.55), 1, 0.02, 0.02, 0.02, 0.005);
+                            w.spawnParticle(Particle.FLAME, cLoc.clone().add(Math.cos(a) * 0.55, 0.05, Math.sin(a) * 0.55), 1, 0.02, 0.02, 0.02, 0.005, null, true);
                         }
-                        // Rising sparkle flare column (7 blocks high) so barrels are easy to spot
+                        // Rising sparkle flare column (7 blocks high) so barrels are easy to spot from afar
                         for (double dy = 0.6; dy <= 7.0; dy += 1.3) {
-                            w.spawnParticle(Particle.END_ROD, cLoc.clone().add(0, dy, 0), 1, 0.08, 0.15, 0.08, 0.005);
+                            w.spawnParticle(Particle.END_ROD, cLoc.clone().add(0, dy, 0), 1, 0.08, 0.15, 0.08, 0.005, null, true);
                         }
-                        w.spawnParticle(Particle.WAX_ON, cLoc.clone().add(0, 1.5, 0), 3, 0.25, 0.8, 0.25, 0.01);
+                        w.spawnParticle(Particle.WAX_ON, cLoc.clone().add(0, 1.5, 0), 3, 0.25, 0.8, 0.25, 0.01, null, true);
                         break;
                     }
                 }

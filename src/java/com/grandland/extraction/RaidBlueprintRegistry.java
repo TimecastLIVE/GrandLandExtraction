@@ -118,6 +118,8 @@ final class RaidBlueprintRegistry {
         initLeggings();
         initBoots();
         initElytras();
+        initMaces();
+        initSpears();
     }
 
     private static void assignSet(RaidSet set, String... names) {
@@ -793,5 +795,80 @@ final class RaidBlueprintRegistry {
         add(Rarity.ULTIMATE, Material.ELYTRA, "Wings of the Sovereign", Enchantment.PROTECTION_ENVIRONMENTAL, 5, Enchantment.PROTECTION_FIRE, 5, Enchantment.PROTECTION_FALL, 5, Enchantment.DURABILITY, 5, Enchantment.MENDING, 1);
         add(Rarity.ULTIMATE, Material.ELYTRA, "Riftglider Prime", Enchantment.PROTECTION_ENVIRONMENTAL, 5, Enchantment.PROTECTION_EXPLOSIONS, 5, Enchantment.PROTECTION_FALL, 5, Enchantment.DURABILITY, 5, Enchantment.MENDING, 1);
         add(Rarity.ULTIMATE, Material.ELYTRA, "Eclipse Pinions", Enchantment.PROTECTION_ENVIRONMENTAL, 6, Enchantment.PROTECTION_PROJECTILE, 5, Enchantment.PROTECTION_FALL, 5, Enchantment.DURABILITY, 5, Enchantment.MENDING, 1);
+    }
+
+    private static Enchantment ench(String key) {
+        return org.bukkit.Registry.ENCHANTMENT.get(NamespacedKey.minecraft(key));
+    }
+
+    private static void addDynamic(Rarity rarity, String matName, String name, Object... enchPairs) {
+        Material mat = Material.matchMaterial(matName);
+        if (mat == null) return;
+        List<Object> resolved = new ArrayList<>();
+        for (int i = 0; i < enchPairs.length; i += 2) {
+            Object raw = enchPairs[i];
+            Enchantment e = raw instanceof Enchantment en ? en : ench(String.valueOf(raw));
+            if (e != null) {
+                resolved.add(e);
+                resolved.add(enchPairs[i + 1]);
+            }
+        }
+        add(rarity, mat, name, resolved.toArray());
+    }
+
+    // ==================== 12. MACES (4C / 4U / 3R / 3E / 2L / 2M = 18, future-proof 26.x+) ====================
+    private static void initMaces() {
+        // Common (4)
+        addDynamic(Rarity.COMMON, "MACE", "Iron Crusher", "density", 1, Enchantment.DURABILITY, 1);
+        addDynamic(Rarity.COMMON, "MACE", "Trench Hammer", "breach", 1, Enchantment.DURABILITY, 1);
+        addDynamic(Rarity.COMMON, "MACE", "Bunker Mallet", "density", 2);
+        addDynamic(Rarity.COMMON, "MACE", "Scrap Cudgel", "breach", 2);
+        // Uncommon (4)
+        addDynamic(Rarity.UNCOMMON, "MACE", "Outpost Sledge", "density", 3, "wind_burst", 1, Enchantment.DURABILITY, 2);
+        addDynamic(Rarity.UNCOMMON, "MACE", "Gatebreaker Mace", "breach", 3, Enchantment.FIRE_ASPECT, 1, Enchantment.DURABILITY, 2);
+        addDynamic(Rarity.UNCOMMON, "MACE", "Vault Thumper", "density", 3, Enchantment.DAMAGE_UNDEAD, 3, Enchantment.DURABILITY, 2);
+        addDynamic(Rarity.UNCOMMON, "MACE", "Ashfall Hammer", "breach", 3, "wind_burst", 1, Enchantment.DURABILITY, 3);
+        // Rare (3) - working illegal Density + Breach combos
+        addDynamic(Rarity.RARE, "MACE", "Seismic Mauler", "density", 4, "breach", 3, Enchantment.DURABILITY, 3);
+        addDynamic(Rarity.RARE, "MACE", "Rift Crusher", "density", 4, "breach", 3, "wind_burst", 1, Enchantment.DURABILITY, 3);
+        addDynamic(Rarity.RARE, "MACE", "Ironclad Gavel", "density", 5, "breach", 4, Enchantment.MENDING, 1);
+        // Epic (3) - +1 over-max
+        addDynamic(Rarity.EPIC, "MACE", "Meteor Hammer", "density", 6, "wind_burst", 2, Enchantment.DURABILITY, 3, Enchantment.MENDING, 1);
+        addDynamic(Rarity.EPIC, "MACE", "Armor Splitter", "breach", 5, "wind_burst", 2, Enchantment.DURABILITY, 3, Enchantment.MENDING, 1);
+        addDynamic(Rarity.EPIC, "MACE", "Galebound Sledge", "density", 5, "wind_burst", 3, Enchantment.DURABILITY, 4, Enchantment.MENDING, 1);
+        // Legendary (2)
+        addDynamic(Rarity.LEGENDARY, "MACE", "Thunderfall Prime", "density", 6, "breach", 4, "wind_burst", 2, Enchantment.DURABILITY, 3, Enchantment.MENDING, 1);
+        addDynamic(Rarity.LEGENDARY, "MACE", "Ashen Piledriver", "density", 5, "breach", 5, Enchantment.FIRE_ASPECT, 2, "wind_burst", 3, Enchantment.MENDING, 1);
+        // Ultimate (2)
+        addDynamic(Rarity.ULTIMATE, "MACE", "Skybreaker Prime", "density", 6, "breach", 5, "wind_burst", 3, Enchantment.FIRE_ASPECT, 3, Enchantment.DURABILITY, 4, Enchantment.MENDING, 1);
+        addDynamic(Rarity.ULTIMATE, "MACE", "Gravity's Verdict", "density", 6, "breach", 5, Enchantment.DAMAGE_UNDEAD, 6, "wind_burst", 3, Enchantment.DURABILITY, 4, Enchantment.MENDING, 1);
+    }
+
+    // ==================== 13. SPEARS (4C / 4U / 3R / 3E / 2L / 2M = 18, future-proof 26.x+) ====================
+    private static void initSpears() {
+        // Common (4)
+        addDynamic(Rarity.COMMON, "IRON_SPEAR", "Scav Spear", "lunge", 1, Enchantment.DURABILITY, 1);
+        addDynamic(Rarity.COMMON, "IRON_SPEAR", "Watchtower Pike", Enchantment.DAMAGE_ALL, 2, Enchantment.DURABILITY, 1);
+        addDynamic(Rarity.COMMON, "IRON_SPEAR", "Trench Javelin", Enchantment.DAMAGE_ALL, 1, "lunge", 1);
+        addDynamic(Rarity.COMMON, "DIAMOND_SPEAR", "Patrol Spear", Enchantment.DAMAGE_ALL, 2, Enchantment.DURABILITY, 1);
+        // Uncommon (4)
+        addDynamic(Rarity.UNCOMMON, "DIAMOND_SPEAR", "Raider's Lance", Enchantment.DAMAGE_ALL, 3, "lunge", 2, Enchantment.DURABILITY, 2);
+        addDynamic(Rarity.UNCOMMON, "DIAMOND_SPEAR", "Redline Pike", Enchantment.DAMAGE_ALL, 4, "lunge", 2, Enchantment.DURABILITY, 2);
+        addDynamic(Rarity.UNCOMMON, "DIAMOND_SPEAR", "Vault Halberd", Enchantment.DAMAGE_UNDEAD, 4, "lunge", 3, Enchantment.DURABILITY, 2);
+        addDynamic(Rarity.UNCOMMON, "DIAMOND_SPEAR", "Dusk Impaler", Enchantment.DAMAGE_ALL, 3, Enchantment.FIRE_ASPECT, 1, Enchantment.DURABILITY, 3);
+        // Rare (3) - working illegal Sharpness + Smite combos
+        addDynamic(Rarity.RARE, "DIAMOND_SPEAR", "Crimson Lance", Enchantment.DAMAGE_ALL, 4, Enchantment.DAMAGE_UNDEAD, 4, "lunge", 3, Enchantment.MENDING, 1);
+        addDynamic(Rarity.RARE, "DIAMOND_SPEAR", "Hollow Pike", Enchantment.DAMAGE_ALL, 5, Enchantment.DAMAGE_UNDEAD, 4, "lunge", 3, Enchantment.DURABILITY, 3);
+        addDynamic(Rarity.RARE, "NETHERITE_SPEAR", "Blackout Spear", Enchantment.DAMAGE_ALL, 4, Enchantment.DAMAGE_UNDEAD, 4, "lunge", 3, Enchantment.MENDING, 1);
+        // Epic (3) - +1 over-max
+        addDynamic(Rarity.EPIC, "NETHERITE_SPEAR", "Vanguard Pike", Enchantment.DAMAGE_ALL, 6, "lunge", 3, Enchantment.DURABILITY, 3, Enchantment.MENDING, 1);
+        addDynamic(Rarity.EPIC, "NETHERITE_SPEAR", "Stormlunge Spear", Enchantment.DAMAGE_ALL, 5, "lunge", 4, Enchantment.DURABILITY, 3, Enchantment.MENDING, 1);
+        addDynamic(Rarity.EPIC, "NETHERITE_SPEAR", "Plunderer's Lance", Enchantment.DAMAGE_ALL, 5, Enchantment.LOOT_BONUS_MOBS, 4, "lunge", 3, Enchantment.MENDING, 1);
+        // Legendary (2)
+        addDynamic(Rarity.LEGENDARY, "NETHERITE_SPEAR", "Ashen Partisan", Enchantment.DAMAGE_ALL, 6, Enchantment.DAMAGE_UNDEAD, 5, "lunge", 3, Enchantment.DURABILITY, 3, Enchantment.MENDING, 1);
+        addDynamic(Rarity.LEGENDARY, "NETHERITE_SPEAR", "Eclipse Glaive", Enchantment.DAMAGE_ALL, 5, Enchantment.DAMAGE_UNDEAD, 5, "lunge", 4, Enchantment.FIRE_ASPECT, 2, Enchantment.MENDING, 1);
+        // Ultimate (2)
+        addDynamic(Rarity.ULTIMATE, "NETHERITE_SPEAR", "Sovereign's Pike", Enchantment.DAMAGE_ALL, 6, Enchantment.DAMAGE_UNDEAD, 6, "lunge", 4, Enchantment.FIRE_ASPECT, 3, Enchantment.LOOT_BONUS_MOBS, 4, Enchantment.DURABILITY, 4, Enchantment.MENDING, 1);
+        addDynamic(Rarity.ULTIMATE, "NETHERITE_SPEAR", "Riftbreaker Lance", Enchantment.DAMAGE_ALL, 7, Enchantment.DAMAGE_UNDEAD, 5, "lunge", 4, Enchantment.DURABILITY, 4, Enchantment.MENDING, 1);
     }
 }

@@ -2515,6 +2515,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         if (gear == Material.BOW || gear == Material.CROSSBOW) return mat == Material.STRING;
         if (gear == Material.TRIDENT) return mat == Material.PRISMARINE_SHARD;
         if (gear == Material.ELYTRA) return mat == Material.PHANTOM_MEMBRANE;
+        if ("MACE".equals(n)) return "BREEZE_ROD".equals(mat.name());
         return false;
     }
 

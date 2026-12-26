@@ -118,6 +118,8 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private NamespacedKey firRarityPdc;
     private NamespacedKey firBlueprintPdc;
     private NamespacedKey firSetPdc;
+    private RaidStatsManager statsManager;
+    private final Set<UUID> pendingMia = new HashSet<>();
     private final Map<UUID, TestSnapshot> testSnapshots = new HashMap<>();
     private final Map<UUID, Long> scavCooldownUntil = new HashMap<>();
     private final Map<UUID, List<ItemStack>> scavLootBoxes = new HashMap<>();
@@ -209,6 +211,12 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         this.firRarityPdc = new NamespacedKey(this, "fir_rarity");
         this.firBlueprintPdc = new NamespacedKey(this, "fir_blueprint");
         this.firSetPdc = new NamespacedKey(this, "fir_set");
+        this.statsManager = new RaidStatsManager(getDataFolder());
+        this.statsManager.load();
+        if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
+            new ExtractionPlaceholderExpansion(this, this.statsManager).register();
+            getLogger().info("Registered PlaceholderAPI expansion (%extract_*%).");
+        }
         getLogger().info("Loaded " + RaidBlueprintRegistry.totalCount() + " fixed Found-in-Raid blueprints: " + RaidBlueprintRegistry.countByRarity());
         startSetBonusTask();
         loadSettings();
@@ -255,6 +263,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             if (s.bossBar != null) s.bossBar.removeAll();
         }
         sessions.clear();
+        if (statsManager != null) statsManager.save();
         saveState();
     }
 
@@ -662,6 +671,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
 
     private void triggerMiaTimeout(Player p) {
         endRaidSession(p);
+        pendingMia.add(p.getUniqueId());
         p.sendMessage(color("&8&m-----------------------------------------------------"));
         p.sendMessage(color("&4&lMISSING IN ACTION (MIA)!"));
         p.sendMessage(color("&cYou failed to extract within &e" + formatDuration(raidDurationSeconds) + " &cand lost everything!"));
@@ -682,6 +692,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             Location exit = getExitLocation();
             restoreTestSnapshot(p, false);
             p.teleport(exit);
+            statsManager.recordExtraction(p, true, activeThemeId, extractedLoot, firRarityPdc, firBlueprintPdc);
 
             if (!extractedLoot.isEmpty()) {
                 List<ItemStack> overflow = new ArrayList<>();
@@ -711,6 +722,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         }
 
         Location exit = getExitLocation();
+        if (snap == null) {
+            statsManager.recordExtraction(p, false, activeThemeId, collectAllPlayerItems(p), firRarityPdc, firBlueprintPdc);
+        }
         p.teleport(exit);
         p.playSound(p.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.9f, 1.0f);
         p.sendMessage(color("&8&m-----------------------------------------------------"));
@@ -781,6 +795,8 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 event.setKeepLevel(false);
                 spawnDeathCrateFromDrops(p, event.getDrops());
                 scavCooldownUntil.put(p.getUniqueId(), System.currentTimeMillis() + (scavCooldownSeconds * 1000L));
+                boolean isMia = pendingMia.remove(p.getUniqueId());
+                statsManager.recordDeath(p, p.getKiller(), true, isMia, activeThemeId);
                 endRaidSession(p);
                 p.sendMessage(color("&8[&6Scav Raid&8] &c&lSCAV MIA! &7Your Scav loot was left in a Raider Crate, and your real inventory will restore on respawn!"));
                 return;
@@ -801,6 +817,8 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             event.setKeepLevel(false);
         }
         spawnDeathCrateFromDrops(p, event.getDrops());
+        boolean isMia = pendingMia.remove(p.getUniqueId());
+        statsManager.recordDeath(p, p.getKiller(), false, isMia, activeThemeId);
         endRaidSession(p);
         p.sendMessage(color("&8[&6Extraction&8] &c&lMIA! &7You died inside the Extraction Mining World — your gear is in a Raider Crate for " + (deathCrateDespawnSeconds / 60) + "m."));
     }
@@ -1141,6 +1159,10 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private RaidSession startRaidSession(Player p, boolean announce, Location spawnLoc) {
         RaidSession existing = sessions.get(p.getUniqueId());
         if (existing != null) return existing;
+        TestSnapshot entrySnap = testSnapshots.get(p.getUniqueId());
+        if (entrySnap == null || entrySnap.isScav) {
+            statsManager.recordEntry(activeThemeId, entrySnap != null && entrySnap.isScav);
+        }
 
         RaidSession s = new RaidSession(System.currentTimeMillis());
         // Assign the farthest Extraction Zones (opposite side of the map from spawn, true Tarkov style!)
@@ -1418,6 +1440,33 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         String sub = args.length == 0 ? "help" : args[0].toLowerCase(Locale.ROOT);
 
+        if (sub.equals("analytics") || sub.equals("telemetry")) {
+            if (!sender.hasPermission("grandlandextraction.admin")) {
+                sender.sendMessage(color("&cNo permission."));
+                return true;
+            }
+            statsManager.sendAnalytics(sender);
+            return true;
+        }
+
+        if (sub.equals("stats") || sub.equals("dossier") || sub.equals("profile")) {
+            if (args.length >= 2) {
+                org.bukkit.OfflinePlayer op = Bukkit.getOfflinePlayer(args[1]);
+                String nm = op.getName() != null ? op.getName() : args[1];
+                statsManager.sendPlayerStats(sender, op.getUniqueId(), nm);
+            } else if (sender instanceof Player p) {
+                statsManager.sendPlayerStats(sender, p.getUniqueId(), p.getName());
+            } else {
+                sender.sendMessage(color("&eUsage: /extract stats <player>"));
+            }
+            return true;
+        }
+
+        if (sub.equals("top") || sub.equals("leaderboard") || sub.equals("rank") || sub.equals("rankings")) {
+            statsManager.sendLeaderboard(sender, args.length >= 2 ? args[1] : "rating");
+            return true;
+        }
+
         if (sub.equals("reload")) {
             if (!sender.hasPermission("grandlandextraction.admin")) {
                 sender.sendMessage(color("&cNo permission."));
@@ -1651,8 +1700,10 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         sender.sendMessage(color("&7• &e/extract enter &7— Drop in &fSOLO &7(use the &bLobby Portal &7to drop with your Party, max " + maxPartyRaidPlayers + "!)"));
         sender.sendMessage(color("&7• &e/extract scav &7— Zero-risk &6Scav Run &7with random budget kit &8(" + (scavCooldownSeconds / 60) + "m cooldown; keep loot if you extract!)"));
         sender.sendMessage(color("&7• &e/extract claim &7— Collect overflow Scav extraction loot"));
+        sender.sendMessage(color("&7• &e/extract stats [player] &8| &e/extract top [rating|extractions|streak|kills|codex]"));
         sender.sendMessage(color("&7• &e/extract zones &8| &e/extract vaults &8| &e/extract theme &8| &e/extract status"));
         if (sender.hasPermission("grandlandextraction.admin")) {
+            sender.sendMessage(color("&7• &c/extract analytics &7— Admin balance telemetry & recent rare drops"));
             sender.sendMessage(color("&7• &c/extract test &8| &c/extract scavtest &7— Safe admin Diamond / Scav test raids (restores real items)"));
             sender.sendMessage(color("&7• &c/extract reset &7— Evacuate, regen world & rotate theme | &c/extract reload"));
         }
@@ -1663,8 +1714,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (args.length == 1) {
-            List<String> opts = new ArrayList<>(Arrays.asList("enter", "scav", "claim", "zones", "vaults", "theme", "status"));
+            List<String> opts = new ArrayList<>(Arrays.asList("enter", "scav", "claim", "stats", "top", "zones", "vaults", "theme", "status"));
             if (sender.hasPermission("grandlandextraction.admin")) {
+                opts.add("analytics");
                 opts.add("test");
                 opts.add("scavtest");
                 opts.add("givekey");
@@ -1674,6 +1726,12 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             String pre = args[0].toLowerCase(Locale.ROOT);
             opts.removeIf(s -> !s.startsWith(pre));
             return opts;
+        }
+        if (args.length == 2 && (args[0].equalsIgnoreCase("top") || args[0].equalsIgnoreCase("leaderboard"))) {
+            List<String> cats = new ArrayList<>(Arrays.asList("rating", "extractions", "streak", "kills", "codex"));
+            String pre = args[1].toLowerCase(Locale.ROOT);
+            cats.removeIf(s -> !s.startsWith(pre));
+            return cats;
         }
         return Collections.emptyList();
     }
@@ -2297,7 +2355,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private ItemStack rollCacheItem() {
         int r = rng.nextInt(12);
         if (r < 4) {
-            return RaidBlueprintRegistry.rollAndBuild("cache", "Loot Cache", rng, firPdc, firRarityPdc, firBlueprintPdc, firSetPdc);
+            ItemStack rolled = RaidBlueprintRegistry.rollAndBuild("cache", "Loot Cache", rng, firPdc, firRarityPdc, firBlueprintPdc, firSetPdc);
+            recordRollTelemetry("cache", rolled);
+            return rolled;
         }
         ItemStack it = switch (r) {
             case 4 -> makeRandomEnchantedBook(false);
@@ -2317,7 +2377,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         if (tier.equals("armory")) {
             int r = rng.nextInt(8);
             if (r < 7) {
-                return RaidBlueprintRegistry.rollAndBuild("armory", "Armory Vault", rng, firPdc, firRarityPdc, firBlueprintPdc, firSetPdc);
+                ItemStack rolled = RaidBlueprintRegistry.rollAndBuild("armory", "Armory Vault", rng, firPdc, firRarityPdc, firBlueprintPdc, firSetPdc);
+                recordRollTelemetry("armory", rolled);
+                return rolled;
             }
             return tagFoundInRaid(new ItemStack(Material.GOLDEN_APPLE, 3 + rng.nextInt(4)), "Armory Vault");
         }
@@ -2336,7 +2398,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         // Marked Room (top-tier Tarkov loot — only place to roll 2.5% ULTIMATE mythic artifacts!)
         int r = rng.nextInt(9);
         if (r < 4) {
-            return RaidBlueprintRegistry.rollAndBuild("marked", "Marked Room", rng, firPdc, firRarityPdc, firBlueprintPdc, firSetPdc);
+            ItemStack rolled = RaidBlueprintRegistry.rollAndBuild("marked", "Marked Room", rng, firPdc, firRarityPdc, firBlueprintPdc, firSetPdc);
+            recordRollTelemetry("marked", rolled);
+            return rolled;
         }
         it = switch (r) {
             case 4 -> makeRandomEnchantedBook(true);
@@ -2346,6 +2410,13 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             default -> new ItemStack(Material.TOTEM_OF_UNDYING, 1);
         };
         return tagFoundInRaid(it, "Marked Room");
+    }
+
+    private void recordRollTelemetry(String containerTier, ItemStack item) {
+        if (statsManager == null || item == null || !item.hasItemMeta()) return;
+        ItemMeta m = item.getItemMeta();
+        String rk = m != null ? m.getPersistentDataContainer().get(firRarityPdc, PersistentDataType.STRING) : null;
+        statsManager.recordContainerRoll(activeThemeId, containerTier, rk);
     }
 
     private void startSetBonusTask() {

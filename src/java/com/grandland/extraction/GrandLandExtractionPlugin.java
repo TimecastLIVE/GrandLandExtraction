@@ -117,6 +117,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private NamespacedKey firPdc;
     private NamespacedKey firRarityPdc;
     private NamespacedKey firBlueprintPdc;
+    private NamespacedKey firSetPdc;
     private final Map<UUID, TestSnapshot> testSnapshots = new HashMap<>();
     private final Map<UUID, Long> scavCooldownUntil = new HashMap<>();
     private final Map<UUID, List<ItemStack>> scavLootBoxes = new HashMap<>();
@@ -207,7 +208,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         this.firPdc = new NamespacedKey(this, "found_in_raid");
         this.firRarityPdc = new NamespacedKey(this, "fir_rarity");
         this.firBlueprintPdc = new NamespacedKey(this, "fir_blueprint");
+        this.firSetPdc = new NamespacedKey(this, "fir_set");
         getLogger().info("Loaded " + RaidBlueprintRegistry.totalCount() + " fixed Found-in-Raid blueprints: " + RaidBlueprintRegistry.countByRarity());
+        startSetBonusTask();
         loadSettings();
         loadState();
         loadTestSnapshots();
@@ -2294,7 +2297,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private ItemStack rollCacheItem() {
         int r = rng.nextInt(12);
         if (r < 4) {
-            return RaidBlueprintRegistry.rollAndBuild("cache", "Loot Cache", rng, firPdc, firRarityPdc, firBlueprintPdc);
+            return RaidBlueprintRegistry.rollAndBuild("cache", "Loot Cache", rng, firPdc, firRarityPdc, firBlueprintPdc, firSetPdc);
         }
         ItemStack it = switch (r) {
             case 4 -> makeRandomEnchantedBook(false);
@@ -2314,7 +2317,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         if (tier.equals("armory")) {
             int r = rng.nextInt(8);
             if (r < 7) {
-                return RaidBlueprintRegistry.rollAndBuild("armory", "Armory Vault", rng, firPdc, firRarityPdc, firBlueprintPdc);
+                return RaidBlueprintRegistry.rollAndBuild("armory", "Armory Vault", rng, firPdc, firRarityPdc, firBlueprintPdc, firSetPdc);
             }
             return tagFoundInRaid(new ItemStack(Material.GOLDEN_APPLE, 3 + rng.nextInt(4)), "Armory Vault");
         }
@@ -2333,7 +2336,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         // Marked Room (top-tier Tarkov loot — only place to roll 2.5% ULTIMATE mythic artifacts!)
         int r = rng.nextInt(9);
         if (r < 4) {
-            return RaidBlueprintRegistry.rollAndBuild("marked", "Marked Room", rng, firPdc, firRarityPdc, firBlueprintPdc);
+            return RaidBlueprintRegistry.rollAndBuild("marked", "Marked Room", rng, firPdc, firRarityPdc, firBlueprintPdc, firSetPdc);
         }
         it = switch (r) {
             case 4 -> makeRandomEnchantedBook(true);
@@ -2343,6 +2346,45 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             default -> new ItemStack(Material.TOTEM_OF_UNDYING, 1);
         };
         return tagFoundInRaid(it, "Marked Room");
+    }
+
+    private void startSetBonusTask() {
+        Bukkit.getScheduler().runTaskTimer(this, () -> {
+            for (Player p : Bukkit.getOnlinePlayers()) {
+                ItemStack[] armor = p.getInventory().getArmorContents();
+                if (armor == null || armor.length < 4) continue;
+                String setId = null;
+                boolean complete = true;
+                for (ItemStack piece : armor) {
+                    if (piece == null || piece.getType() == Material.AIR || !piece.hasItemMeta()) {
+                        complete = false;
+                        break;
+                    }
+                    ItemMeta pm = piece.getItemMeta();
+                    String s = pm != null ? pm.getPersistentDataContainer().get(firSetPdc, PersistentDataType.STRING) : null;
+                    if (s == null) {
+                        complete = false;
+                        break;
+                    }
+                    if (setId == null) setId = s;
+                    else if (!setId.equals(s)) {
+                        complete = false;
+                        break;
+                    }
+                }
+                if (!complete || setId == null) continue;
+                boolean hasWeapon = matchesSet(p.getInventory().getItemInMainHand(), setId)
+                    || matchesSet(p.getInventory().getItemInOffHand(), setId);
+                RaidBlueprintRegistry.applySetEffects(p, setId, hasWeapon);
+            }
+        }, 40L, 40L);
+    }
+
+    private boolean matchesSet(ItemStack item, String setId) {
+        if (item == null || item.getType() == Material.AIR || !item.hasItemMeta()) return false;
+        ItemMeta meta = item.getItemMeta();
+        if (meta == null) return false;
+        return setId.equals(meta.getPersistentDataContainer().get(firSetPdc, PersistentDataType.STRING));
     }
 
     private ItemStack tagFoundInRaid(ItemStack item, String source) {

@@ -4,9 +4,12 @@ import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 
 import java.util.*;
 
@@ -36,13 +39,71 @@ final class RaidBlueprintRegistry {
         }
     }
 
-    record Blueprint(String id, Rarity rarity, Material material, String name, Map<Enchantment, Integer> enchants) {}
+    enum RaidSet {
+        BUNKER_BREACHER("bunker_breacher", "Bunker Breacher", Rarity.RARE, "Resistance I", "Haste I"),
+        GLACIER_STRIDER("glacier_strider", "Glacier Strider", Rarity.RARE, "Water Breathing + Dolphin's Grace", "Speed I"),
+        CINDERBORN("cinderborn", "Cinderborn", Rarity.EPIC, "Fire Resistance", "Strength I"),
+        SHADOWSTALKER("shadowstalker", "Shadowstalker", Rarity.EPIC, "Night Vision + Speed I", "Jump Boost I + Speed II"),
+        DEEPSTRATA_DELVER("deepstrata_delver", "Deepstrata Delver", Rarity.EPIC, "Haste I + Night Vision", "Haste II"),
+        STORMCALLER("stormcaller", "Stormcaller", Rarity.LEGENDARY, "Dolphin's Grace + Water Breathing + Speed I", "Strength I"),
+        DREADNOUGHT("dreadnought", "Dreadnought", Rarity.LEGENDARY, "Resistance I + Fire Resistance", "Strength I"),
+        PHANTOM_MARKSMAN("phantom_marksman", "Phantom Marksman", Rarity.LEGENDARY, "Speed II + Night Vision", "Jump Boost II + Resistance I"),
+        SOVEREIGN_OF_ASH("sovereign_of_ash", "Sovereign of Ash", Rarity.ULTIMATE, "Fire Resistance + Resistance I + Speed I", "Strength I + Regeneration I"),
+        ECLIPSE_WARDEN("eclipse_warden", "Eclipse Warden", Rarity.ULTIMATE, "Resistance I + Speed II + Night Vision", "Strength I + Haste II");
+
+        final String id;
+        final String displayName;
+        final Rarity rarity;
+        final String armorBonusLabel;
+        final String weaponBonusLabel;
+
+        RaidSet(String id, String displayName, Rarity rarity, String armorBonusLabel, String weaponBonusLabel) {
+            this.id = id;
+            this.displayName = displayName;
+            this.rarity = rarity;
+            this.armorBonusLabel = armorBonusLabel;
+            this.weaponBonusLabel = weaponBonusLabel;
+        }
+
+        static RaidSet byId(String id) {
+            if (id == null) return null;
+            for (RaidSet s : values()) {
+                if (s.id.equals(id)) return s;
+            }
+            return null;
+        }
+    }
+
+    record Blueprint(String id, Rarity rarity, Material material, String name, Map<Enchantment, Integer> enchants, RaidSet set) {}
 
     private static final List<Blueprint> ALL = new ArrayList<>();
     private static final EnumMap<Rarity, List<Blueprint>> BY_RARITY = new EnumMap<>(Rarity.class);
     private static final Set<String> USED_NAMES = new HashSet<>();
+    private static final Map<String, RaidSet> NAME_TO_SET = new HashMap<>();
 
     static {
+        // Assign the 50 set pieces (10 public themed sets × 5 pieces each: Helm + Chest + Legs + Boots + Weapon/Tool)
+        // 1. Bunker Breacher (RARE) - Diamond Armor + Diamond Axe
+        assignSet(RaidSet.BUNKER_BREACHER, "Siege Sallet", "Blackout Plate", "Blackout Cuisse", "Vanguard Treads", "Vault Ripper");
+        // 2. Glacier Strider (RARE) - Diamond Armor + Diamond Sword
+        assignSet(RaidSet.GLACIER_STRIDER, "Blackout Lid", "Vanguard Hauberk", "Bastion Legplates", "Glacier Striders", "Wraithblade");
+        // 3. Cinderborn (EPIC) - Netherite Armor + Netherite Sword
+        assignSet(RaidSet.CINDERBORN, "Cindercrest Helm", "Pyreguard Shell", "Thornwall Greaves", "Soulfire Runners", "Scorched Claymore");
+        // 4. Shadowstalker (EPIC) - Armor + Bow
+        assignSet(RaidSet.SHADOWSTALKER, "Recon Dome", "Spiked Bulwark", "Ghoststep Legs", "Cloudstep Boots", "Fogpiercer");
+        // 5. Deepstrata Delver (EPIC) - Armor + Netherite Pickaxe
+        assignSet(RaidSet.DEEPSTRATA_DELVER, "Obsidian Greathelm", "Blastwall Rig", "Obsidian Chausses", "Obsidian Treads", "Mantle Bore");
+        // 6. Stormcaller (LEGENDARY) - Netherite Armor + Trident
+        assignSet(RaidSet.STORMCALLER, "Sentinel Crown", "Stormwall Aegis", "Fortress Chausses", "Permafrost Treads", "Skybolt Lance");
+        // 7. Dreadnought (LEGENDARY) - Netherite Armor + Netherite Axe
+        assignSet(RaidSet.DREADNOUGHT, "Bulwark Diadem", "Dreadnought Rig", "Ashen Colossus", "Blazestep Boots", "Ironhide Greataxe");
+        // 8. Phantom Marksman (LEGENDARY) - Netherite Armor + Crossbow
+        assignSet(RaidSet.PHANTOM_MARKSMAN, "Voidmask", "Citadel Breastplate", "Nightstalker Plates", "Windstep Greaves", "Phantom Volley");
+        // 9. Sovereign of Ash (ULTIMATE) - Netherite Armor + Netherite Sword
+        assignSet(RaidSet.SOVEREIGN_OF_ASH, "Crown of the Marked", "Mantle of the Apex", "Striders of Eternity", "Steps of the Sovereign", "Sovereign of Ash");
+        // 10. Eclipse Warden (ULTIMATE) - Netherite Armor + Crossbow
+        assignSet(RaidSet.ECLIPSE_WARDEN, "Aegis of Eternity", "Eclipse Aegis", "Sovereign's Tassets", "Eclipse Striders", "Phantom Eclipse");
+
         for (Rarity r : Rarity.values()) {
             BY_RARITY.put(r, new ArrayList<>());
         }
@@ -56,6 +117,12 @@ final class RaidBlueprintRegistry {
         initChestplates();
         initLeggings();
         initBoots();
+    }
+
+    private static void assignSet(RaidSet set, String... names) {
+        for (String name : names) {
+            NAME_TO_SET.put(name.toLowerCase(Locale.ROOT), set);
+        }
     }
 
     private static void add(Rarity rarity, Material mat, String name, Object... enchPairs) {
@@ -75,7 +142,8 @@ final class RaidBlueprintRegistry {
             throw new IllegalStateException("Riptide + Loyalty/Channeling on " + name);
         }
         String id = rarity.key.toLowerCase(Locale.ROOT) + "_" + norm.replaceAll("[^a-z0-9]+", "_");
-        Blueprint bp = new Blueprint(id, rarity, mat, name, Collections.unmodifiableMap(map));
+        RaidSet set = NAME_TO_SET.get(norm);
+        Blueprint bp = new Blueprint(id, rarity, mat, name, Collections.unmodifiableMap(map), set);
         ALL.add(bp);
         BY_RARITY.get(rarity).add(bp);
     }
@@ -124,12 +192,14 @@ final class RaidBlueprintRegistry {
     }
 
     static ItemStack rollAndBuild(String containerTier, String source, Random rng,
-                                  NamespacedKey firPdc, NamespacedKey firRarityPdc, NamespacedKey firBlueprintPdc) {
-        return buildItem(rollBlueprint(containerTier, rng), source, firPdc, firRarityPdc, firBlueprintPdc);
+                                  NamespacedKey firPdc, NamespacedKey firRarityPdc,
+                                  NamespacedKey firBlueprintPdc, NamespacedKey firSetPdc) {
+        return buildItem(rollBlueprint(containerTier, rng), source, firPdc, firRarityPdc, firBlueprintPdc, firSetPdc);
     }
 
     static ItemStack buildItem(Blueprint bp, String source,
-                               NamespacedKey firPdc, NamespacedKey firRarityPdc, NamespacedKey firBlueprintPdc) {
+                               NamespacedKey firPdc, NamespacedKey firRarityPdc,
+                               NamespacedKey firBlueprintPdc, NamespacedKey firSetPdc) {
         ItemStack it = new ItemStack(bp.material());
         for (Map.Entry<Enchantment, Integer> e : bp.enchants().entrySet()) {
             it.addUnsafeEnchantment(e.getKey(), e.getValue());
@@ -142,6 +212,11 @@ final class RaidBlueprintRegistry {
             meta.setDisplayName(color(display));
             List<String> lore = new ArrayList<>();
             lore.add(color("&6\u2714 Found in Raid &8| " + bp.rarity().badge + " &8(" + source + ")"));
+            if (bp.set() != null) {
+                lore.add(color("&dSet: &f" + bp.set().displayName + " &8(4pc: &a" + bp.set().armorBonusLabel + "&8)"));
+                lore.add(color("&8+Weapon/Tool: &e" + bp.set().weaponBonusLabel));
+                meta.getPersistentDataContainer().set(firSetPdc, PersistentDataType.STRING, bp.set().id);
+            }
             meta.setLore(lore);
             meta.getPersistentDataContainer().set(firPdc, PersistentDataType.BYTE, (byte) 1);
             meta.getPersistentDataContainer().set(firRarityPdc, PersistentDataType.STRING, bp.rarity().key);
@@ -149,6 +224,81 @@ final class RaidBlueprintRegistry {
             it.setItemMeta(meta);
         }
         return it;
+    }
+
+    static void applySetEffects(Player p, String setId, boolean hasWeapon) {
+        RaidSet set = RaidSet.byId(setId);
+        if (set == null) return;
+        switch (set) {
+            case BUNKER_BREACHER -> {
+                fx(p, PotionEffectType.DAMAGE_RESISTANCE, 0);
+                if (hasWeapon) fx(p, PotionEffectType.FAST_DIGGING, 0);
+            }
+            case GLACIER_STRIDER -> {
+                fx(p, PotionEffectType.WATER_BREATHING, 0);
+                fx(p, PotionEffectType.DOLPHINS_GRACE, 0);
+                if (hasWeapon) fx(p, PotionEffectType.SPEED, 0);
+            }
+            case CINDERBORN -> {
+                fx(p, PotionEffectType.FIRE_RESISTANCE, 0);
+                if (hasWeapon) fx(p, PotionEffectType.INCREASE_DAMAGE, 0);
+            }
+            case SHADOWSTALKER -> {
+                nv(p);
+                fx(p, PotionEffectType.SPEED, hasWeapon ? 1 : 0);
+                if (hasWeapon) fx(p, PotionEffectType.JUMP, 0);
+            }
+            case DEEPSTRATA_DELVER -> {
+                nv(p);
+                fx(p, PotionEffectType.FAST_DIGGING, hasWeapon ? 1 : 0);
+            }
+            case STORMCALLER -> {
+                fx(p, PotionEffectType.DOLPHINS_GRACE, 0);
+                fx(p, PotionEffectType.WATER_BREATHING, 0);
+                fx(p, PotionEffectType.SPEED, 0);
+                if (hasWeapon) fx(p, PotionEffectType.INCREASE_DAMAGE, 0);
+            }
+            case DREADNOUGHT -> {
+                fx(p, PotionEffectType.DAMAGE_RESISTANCE, 0);
+                fx(p, PotionEffectType.FIRE_RESISTANCE, 0);
+                if (hasWeapon) fx(p, PotionEffectType.INCREASE_DAMAGE, 0);
+            }
+            case PHANTOM_MARKSMAN -> {
+                nv(p);
+                fx(p, PotionEffectType.SPEED, 1);
+                if (hasWeapon) {
+                    fx(p, PotionEffectType.JUMP, 1);
+                    fx(p, PotionEffectType.DAMAGE_RESISTANCE, 0);
+                }
+            }
+            case SOVEREIGN_OF_ASH -> {
+                fx(p, PotionEffectType.FIRE_RESISTANCE, 0);
+                fx(p, PotionEffectType.DAMAGE_RESISTANCE, 0);
+                fx(p, PotionEffectType.SPEED, 0);
+                if (hasWeapon) {
+                    fx(p, PotionEffectType.INCREASE_DAMAGE, 0);
+                    fx(p, PotionEffectType.REGENERATION, 0);
+                }
+            }
+            case ECLIPSE_WARDEN -> {
+                nv(p);
+                fx(p, PotionEffectType.DAMAGE_RESISTANCE, 0);
+                fx(p, PotionEffectType.SPEED, 1);
+                if (hasWeapon) {
+                    fx(p, PotionEffectType.INCREASE_DAMAGE, 0);
+                    fx(p, PotionEffectType.FAST_DIGGING, 1);
+                }
+            }
+        }
+    }
+
+    private static void fx(Player p, PotionEffectType type, int amp) {
+        p.addPotionEffect(new PotionEffect(type, 80, amp, true, false, true));
+    }
+
+    private static void nv(Player p) {
+        // Longer duration prevents Night Vision client flicker
+        p.addPotionEffect(new PotionEffect(PotionEffectType.NIGHT_VISION, 260, 0, true, false, true));
     }
 
     private static String color(String s) {

@@ -1989,13 +1989,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 final String t = tier;
                 Bukkit.getScheduler().runTaskLater(this, () ->
                     findSafeLootSpotAsync(w, 6, loc -> {
-                        Block base = loc.getBlock().getRelative(0, -1, 0);
-                        Block chestBlock = loc.getBlock();
-                        base.setType(t.equals("marked") ? Material.GILDED_BLACKSTONE : Material.CHISELED_DEEPSLATE, false);
-                        chestBlock.setType(Material.CHEST, false);
-                        if (chestBlock.getState() instanceof Chest ch) {
-                            ch.getInventory().clear();
-                        }
+                        Block chestBlock = buildVaultPoi(w, loc.getBlockX(), loc.getBlockY(), loc.getBlockZ(), t);
                         String k = vaultKey(w.getName(), chestBlock.getX(), chestBlock.getY(), chestBlock.getZ());
                         activeVaults.put(k, new VaultRecord(w.getName(), chestBlock.getX(), chestBlock.getY(), chestBlock.getZ(), t, false));
                         saveState();
@@ -2004,18 +1998,237 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             }
         }
 
+        // First 6 Loot Caches spawn inside Watchtowers (3) and Abandoned Raider Camps (3); the rest scatter across the map
         for (int i = 0; i < lootCacheCount; i++) {
+            final int idx = i;
             Bukkit.getScheduler().runTaskLater(this, () ->
                 findSafeLootSpotAsync(w, 6, loc -> {
-                    Block barrelBlock = loc.getBlock();
-                    barrelBlock.setType(Material.BARREL, false);
-                    if (barrelBlock.getState() instanceof Barrel barrel) {
-                        fillLootCache(barrel.getInventory());
+                    if (idx < 3) {
+                        buildWatchtowerPoi(w, loc.getBlockX(), loc.getBlockY(), loc.getBlockZ());
+                    } else if (idx < 6) {
+                        buildRaiderCampPoi(w, loc.getBlockX(), loc.getBlockY(), loc.getBlockZ());
+                    } else {
+                        placeCacheBarrel(w, loc.getBlockX(), loc.getBlockY(), loc.getBlockZ());
                     }
-                    activeCaches.add(new int[]{ barrelBlock.getX(), barrelBlock.getY(), barrelBlock.getZ() });
                 }), delayTicks);
             delayTicks += 10L;
         }
+    }
+
+    private void placeCacheBarrel(World w, int x, int y, int z) {
+        Block barrelBlock = w.getBlockAt(x, y, z);
+        barrelBlock.setType(Material.BARREL, false);
+        if (barrelBlock.getState() instanceof Barrel barrel) {
+            fillLootCache(barrel.getInventory());
+        }
+        activeCaches.add(new int[]{ x, y, z });
+    }
+
+    private Material[] poiPalette(World w) {
+        // [0]=wall, [1]=crackedWall, [2]=floor, [3]=pillar, [4]=fence, [5]=lantern
+        if (w.getEnvironment() == World.Environment.NETHER) {
+            return new Material[]{
+                Material.POLISHED_BLACKSTONE_BRICKS, Material.CRACKED_POLISHED_BLACKSTONE_BRICKS,
+                Material.BLACKSTONE, Material.BASALT, Material.NETHER_BRICK_FENCE, Material.SOUL_LANTERN
+            };
+        } else if (w.getEnvironment() == World.Environment.THE_END) {
+            return new Material[]{
+                Material.END_STONE_BRICKS, Material.PURPUR_BLOCK,
+                Material.END_STONE, Material.PURPUR_PILLAR, Material.IRON_BARS, Material.END_ROD
+            };
+        }
+        return new Material[]{
+            Material.DEEPSLATE_BRICKS, Material.CRACKED_DEEPSLATE_BRICKS,
+            Material.COBBLED_DEEPSLATE, Material.DARK_OAK_LOG, Material.DARK_OAK_FENCE, Material.LANTERN
+        };
+    }
+
+    private void layFoundation(World w, int cx, int cy, int cz, int rx, int rz, Material floorMat, Material fillMat) {
+        for (int dx = -rx; dx <= rx; dx++) {
+            for (int dz = -rz; dz <= rz; dz++) {
+                // Fill downwards up to 6 blocks so POIs never float on hills
+                for (int dy = 1; dy <= 6; dy++) {
+                    Block b = w.getBlockAt(cx + dx, cy - dy, cz + dz);
+                    if (b.getType().isSolid() && dy > 1) break;
+                    b.setType(dy == 1 ? floorMat : fillMat, false);
+                }
+            }
+        }
+    }
+
+    private void clearBox(World w, int cx, int cy, int cz, int rx, int rz, int height) {
+        for (int dx = -rx; dx <= rx; dx++) {
+            for (int dz = -rz; dz <= rz; dz++) {
+                for (int dy = 0; dy <= height; dy++) {
+                    w.getBlockAt(cx + dx, cy + dy, cz + dz).setType(Material.AIR, false);
+                }
+            }
+        }
+    }
+
+    private Block buildVaultPoi(World w, int cx, int cy, int cz, String tier) {
+        Material[] pal = poiPalette(w);
+        Material wall = pal[0], cracked = pal[1], floor = pal[2], pillar = pal[3], lantern = pal[5];
+
+        if ("armory".equals(tier)) {
+            // Reinforced Military Bunker (9x9, height 4)
+            layFoundation(w, cx, cy, cz, 4, 4, floor, wall);
+            clearBox(w, cx, cy, cz, 4, 4, 5);
+            for (int dx = -4; dx <= 4; dx++) {
+                for (int dz = -4; dz <= 4; dz++) {
+                    boolean edge = Math.abs(dx) == 4 || Math.abs(dz) == 4;
+                    boolean corner = Math.abs(dx) == 4 && Math.abs(dz) == 4;
+                    boolean door = (dz == 4 && Math.abs(dx) <= 1);
+                    for (int dy = 0; dy <= 3; dy++) {
+                        if (!edge) continue;
+                        if (door && dy <= 2) continue;
+                        if (dy == 1 && !corner && (dx == 0 || dz == 0)) {
+                            w.getBlockAt(cx + dx, cy + dy, cz + dz).setType(Material.IRON_BARS, false);
+                        } else {
+                            w.getBlockAt(cx + dx, cy + dy, cz + dz).setType(rng.nextInt(3) == 0 ? cracked : wall, false);
+                        }
+                    }
+                    // Reinforced roof with a breached corner for Tarkov ruin vibe
+                    if (!(dx >= 2 && dz <= -2 && rng.nextBoolean())) {
+                        w.getBlockAt(cx + dx, cy + 4, cz + dz).setType(rng.nextInt(4) == 0 ? cracked : wall, false);
+                    }
+                }
+            }
+            // Sandbag barricade outside front door
+            for (int dx = -2; dx <= 2; dx++) {
+                if (dx == 0) continue;
+                w.getBlockAt(cx + dx, cy, cz + 6).setType(Material.COARSE_DIRT, false);
+            }
+            w.getBlockAt(cx, cy + 3, cz).setType(lantern, false);
+            placeCacheBarrel(w, cx - 3, cy, cz - 3);
+            placeCacheBarrel(w, cx + 3, cy, cz - 3);
+            w.getBlockAt(cx, cy - 1, cz - 3).setType(Material.CHISELED_DEEPSLATE, false);
+            Block chest = w.getBlockAt(cx, cy, cz - 3);
+            chest.setType(Material.CHEST, false);
+            if (chest.getState() instanceof Chest ch) ch.getInventory().clear();
+            return chest;
+        } else if ("vault".equals(tier)) {
+            // Ruined Supply Warehouse (11x9, height 5)
+            layFoundation(w, cx, cy, cz, 5, 4, floor, wall);
+            clearBox(w, cx, cy, cz, 5, 4, 6);
+            for (int dx = -5; dx <= 5; dx++) {
+                for (int dz = -4; dz <= 4; dz++) {
+                    boolean edge = Math.abs(dx) == 5 || Math.abs(dz) == 4;
+                    boolean door = (dz == 4 && Math.abs(dx) <= 1);
+                    for (int dy = 0; dy <= 4; dy++) {
+                        if (!edge) continue;
+                        if (door && dy <= 2) continue;
+                        // Crumbling upper wall gaps
+                        if (dy == 4 && rng.nextInt(3) == 0) continue;
+                        w.getBlockAt(cx + dx, cy + dy, cz + dz).setType(rng.nextInt(3) == 0 ? cracked : wall, false);
+                    }
+                    // Half-collapsed roof
+                    if (dz <= 0 && rng.nextInt(4) != 0) {
+                        w.getBlockAt(cx + dx, cy + 5, cz + dz).setType(wall, false);
+                    }
+                }
+            }
+            // Interior cage partition with iron bars around vault alcove
+            for (int dx = -2; dx <= 2; dx++) {
+                if (dx == 0) continue;
+                w.getBlockAt(cx + dx, cy, cz - 1).setType(Material.IRON_BARS, false);
+                w.getBlockAt(cx + dx, cy + 1, cz - 1).setType(Material.IRON_BARS, false);
+            }
+            w.getBlockAt(cx, cy + 3, cz - 2).setType(lantern, false);
+            placeCacheBarrel(w, cx - 4, cy, cz + 1);
+            placeCacheBarrel(w, cx + 4, cy, cz - 2);
+            w.getBlockAt(cx, cy - 1, cz - 3).setType(Material.CHISELED_DEEPSLATE, false);
+            Block chest = w.getBlockAt(cx, cy, cz - 3);
+            chest.setType(Material.CHEST, false);
+            if (chest.getState() instanceof Chest ch) ch.getInventory().clear();
+            return chest;
+        } else {
+            // Marked Ritual Ruin (9x9 open-air obsidian/deepslate pillars)
+            layFoundation(w, cx, cy, cz, 4, 4, floor, wall);
+            clearBox(w, cx, cy, cz, 4, 4, 7);
+            int[][] corners = { {-3,-3}, {3,-3}, {-3,3}, {3,3} };
+            for (int[] c : corners) {
+                int h = 4 + rng.nextInt(3);
+                for (int dy = 0; dy < h; dy++) {
+                    w.getBlockAt(cx + c[0], cy + dy, cz + c[1]).setType(dy % 2 == 0 ? Material.CRYING_OBSIDIAN : pillar, false);
+                }
+                w.getBlockAt(cx + c[0], cy + h, cz + c[1]).setType(Material.SOUL_LANTERN, false);
+            }
+            // Central raised altar
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    w.getBlockAt(cx + dx, cy - 1, cz + dz).setType(Material.GILDED_BLACKSTONE, false);
+                }
+            }
+            w.getBlockAt(cx, cy, cz).setType(Material.GILDED_BLACKSTONE, false);
+            Block chest = w.getBlockAt(cx, cy + 1, cz);
+            chest.setType(Material.CHEST, false);
+            if (chest.getState() instanceof Chest ch) ch.getInventory().clear();
+            return chest;
+        }
+    }
+
+    private void buildWatchtowerPoi(World w, int cx, int cy, int cz) {
+        Material[] pal = poiPalette(w);
+        Material wall = pal[0], floor = pal[2], pillar = pal[3], fence = pal[4], lantern = pal[5];
+        layFoundation(w, cx, cy, cz, 2, 2, floor, wall);
+        clearBox(w, cx, cy, cz, 2, 2, 10);
+        // 4 corner pillars up to height 7
+        int[][] corners = { {-2,-2}, {2,-2}, {-2,2}, {2,2} };
+        for (int[] c : corners) {
+            for (int dy = 0; dy <= 7; dy++) {
+                w.getBlockAt(cx + c[0], cy + dy, cz + c[1]).setType(pillar, false);
+            }
+        }
+        // Lookout platform at y + 5 + railings at y + 6 + roof at y + 8
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                boolean edge = Math.abs(dx) == 2 || Math.abs(dz) == 2;
+                if (!(dx == 0 && dz == 2)) {
+                    w.getBlockAt(cx + dx, cy + 5, cz + dz).setType(floor, false);
+                }
+                if (edge && !(Math.abs(dx) == 2 && Math.abs(dz) == 2) && !(dx == 0 && dz == 2)) {
+                    w.getBlockAt(cx + dx, cy + 6, cz + dz).setType(fence, false);
+                }
+                w.getBlockAt(cx + dx, cy + 8, cz + dz).setType(wall, false);
+            }
+        }
+        // Central climbable ladder column (attached to pillar at cz + 1, facing SOUTH)
+        for (int dy = 0; dy <= 5; dy++) {
+            w.getBlockAt(cx, cy + dy, cz + 1).setType(pillar, false);
+            Block lb = w.getBlockAt(cx, cy + dy, cz + 2);
+            lb.setType(Material.LADDER, false);
+            if (lb.getBlockData() instanceof org.bukkit.block.data.Directional dir) {
+                dir.setFacing(BlockFace.SOUTH);
+                lb.setBlockData(dir, false);
+            }
+        }
+        w.getBlockAt(cx, cy + 7, cz).setType(lantern, false);
+        placeCacheBarrel(w, cx, cy + 6, cz - 1);
+    }
+
+    private void buildRaiderCampPoi(World w, int cx, int cy, int cz) {
+        Material[] pal = poiPalette(w);
+        Material wall = pal[0], floor = pal[2], fence = pal[4];
+        layFoundation(w, cx, cy, cz, 3, 3, Material.COARSE_DIRT, floor);
+        clearBox(w, cx, cy, cz, 3, 3, 4);
+        // Center campfire + log seats
+        w.getBlockAt(cx, cy, cz).setType(Material.CAMPFIRE, false);
+        w.getBlockAt(cx + 2, cy, cz).setType(Material.SPRUCE_LOG, false);
+        w.getBlockAt(cx, cy, cz + 2).setType(Material.SPRUCE_LOG, false);
+        // Simple weathered tent on the -X side
+        for (int dz = -2; dz <= 1; dz++) {
+            w.getBlockAt(cx - 3, cy, cz + dz).setType(Material.BROWN_WOOL, false);
+            w.getBlockAt(cx - 3, cy + 1, cz + dz).setType(Material.BROWN_WOOL, false);
+            w.getBlockAt(cx - 2, cy + 2, cz + dz).setType(Material.GRAY_WOOL, false);
+            w.getBlockAt(cx - 1, cy + 1, cz + dz).setType(Material.BROWN_WOOL, false);
+        }
+        // Wooden barricade on +Z/+X edge
+        for (int dx = -1; dx <= 3; dx++) {
+            w.getBlockAt(cx + dx, cy, cz - 3).setType(dx % 2 == 0 ? fence : wall, false);
+        }
+        placeCacheBarrel(w, cx - 2, cy, cz - 1);
+        placeCacheBarrel(w, cx + 2, cy, cz - 2);
     }
 
     private void fillLootCache(Inventory inv) {

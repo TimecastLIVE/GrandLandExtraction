@@ -71,16 +71,16 @@ auto-reset:
   # Console command template (%world% is replaced with the active theme's world)
   regen-command: "mv regen %world% --seed"
 
-# Hostile threat spawner (periodically spawns 2-3 aggro'd hunting squads near players!)
+# Hostile threat spawner (roaming theme mobs; natural aggro only — no wall-hacking!)
 hostile-spawner:
   enabled: true
-  interval-seconds: 45
-  spawn-chance-per-player: 0.65
-  min-distance: 24
-  max-distance: 38
-  max-nearby-hostiles: 10
+  interval-seconds: 75
+  spawn-chance-per-player: 0.45
+  min-distance: 28
+  max-distance: 44
+  max-nearby-hostiles: 6
   # Light extraction ambush chance (spawns 1 guard)
-  extraction-ambush-chance: 0.30
+  extraction-ambush-chance: 0.25
 
 # Bonus ore drop multiplier (applies to natural ores broken without Silk Touch)
 ore-bonus:

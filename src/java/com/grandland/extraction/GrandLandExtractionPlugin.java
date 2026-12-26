@@ -920,8 +920,8 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
 
         Location loc = new Location(w, sx + 0.5, sy, sz + 0.5);
         Entity spawned = w.spawnEntity(loc, type);
-        if (spawned instanceof Mob mob) {
-            // Immediately lock onto the raider so mobs actively hunt instead of wandering!
+        if (spawned instanceof Mob mob && ambush && type != EntityType.ENDERMAN && p.hasLineOfSight(mob)) {
+            // Only lock onto the raider during an active ambush with actual line-of-sight (no wall-hacking!)
             mob.setTarget(p);
         }
         if (spawned instanceof LivingEntity && ambush) {

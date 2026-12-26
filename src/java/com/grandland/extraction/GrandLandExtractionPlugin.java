@@ -1295,6 +1295,15 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 + " &8(&f/extract zones &8for coords; hold &e" + extractChannelSeconds + "s&8)"));
             p.sendMessage(color("&8&m-----------------------------------------------------"));
             p.playSound(p.getLocation(), Sound.AMBIENT_CAVE, 0.9f, 0.8f);
+            boolean isRealRaid = (entrySnap == null || entrySnap.isScav);
+            if (isRealRaid && (p.hasPermission("group.admin") || p.hasPermission("grandlandextraction.admin"))) {
+                String modeLabel = (entrySnap != null && entrySnap.isScav) ? "Scav" : "PMC";
+                p.sendMessage(color("&c&l\u26A0 WARNING: YOU ARE IN ADMIN MODE! \u26A0"));
+                p.sendMessage(color("&eYou entered a &f" + modeLabel + " &eraid while on-duty (&c/admin on&e)."));
+                p.sendMessage(color("&7Run &c/admin off &7if you want a fair raid (god/fly/admin perks may be active!)."));
+                p.sendTitle(color("&c&l\u26A0 ADMIN MODE \u26A0"), color("&eYou joined a " + modeLabel + " raid while in /admin on!"), 10, 60, 15);
+                p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 1.0f, 0.7f);
+            }
             // Spawn an initial hunting squad 10 seconds after drop-in so danger is immediate!
             if (hostileSpawnerEnabled) {
                 Bukkit.getScheduler().runTaskLater(this, () -> {

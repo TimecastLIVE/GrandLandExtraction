@@ -805,10 +805,15 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         TestSnapshot snap = testSnapshots.get(p.getUniqueId());
         if (snap != null) {
             if (snap.isScav) {
-                // Real Tarkov Scav death: loot goes into a 30m Death Crate, real pre-raid gear restores on respawn!
+                // Real Tarkov Scav death: loot goes into a Raider Death Crate, real pre-raid gear restores on respawn!
                 event.setKeepInventory(false);
                 event.setKeepLevel(false);
-                spawnDeathCrateFromDrops(p, event.getDrops());
+                List<ItemStack> crateItems = event.getDrops().isEmpty() ? collectAllPlayerItems(p) : new ArrayList<>(event.getDrops());
+                event.getDrops().clear();
+                p.getInventory().clear();
+                p.getInventory().setArmorContents(new ItemStack[4]);
+                p.getInventory().setItemInOffHand(null);
+                spawnDeathCrateFromDrops(p, crateItems);
                 scavCooldownUntil.put(p.getUniqueId(), System.currentTimeMillis() + (scavCooldownSeconds * 1000L));
                 boolean isMia = pendingMia.remove(p.getUniqueId());
                 statsManager.recordDeath(p, p.getKiller(), true, isMia, activeThemeId);
@@ -831,7 +836,12 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             event.setKeepInventory(false);
             event.setKeepLevel(false);
         }
-        spawnDeathCrateFromDrops(p, event.getDrops());
+        List<ItemStack> crateItems = event.getDrops().isEmpty() ? collectAllPlayerItems(p) : new ArrayList<>(event.getDrops());
+        event.getDrops().clear();
+        p.getInventory().clear();
+        p.getInventory().setArmorContents(new ItemStack[4]);
+        p.getInventory().setItemInOffHand(null);
+        spawnDeathCrateFromDrops(p, crateItems);
         boolean isMia = pendingMia.remove(p.getUniqueId());
         statsManager.recordDeath(p, p.getKiller(), false, isMia, activeThemeId);
         endRaidSession(p);
@@ -2005,6 +2015,8 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         if (secondary != null) {
             activeDeathCrates.put(vaultKey(w.getName(), secondary.getX(), secondary.getY(), secondary.getZ()), crate);
         }
+        getLogger().info("Spawned Raider Death Crate for " + p.getName() + " at " + w.getName()
+            + " (" + primary.getX() + ", " + primary.getY() + ", " + primary.getZ() + ") with " + valid.size() + " stack(s).");
     }
 
     private DeathCrate findDeathCrate(Block b) {

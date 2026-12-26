@@ -74,13 +74,13 @@ auto-reset:
 # Hostile threat spawner (roaming theme mobs; natural aggro only — no wall-hacking!)
 hostile-spawner:
   enabled: true
-  interval-seconds: 75
-  spawn-chance-per-player: 0.45
-  min-distance: 28
-  max-distance: 44
-  max-nearby-hostiles: 6
-  # Light extraction ambush chance (spawns 1 guard)
-  extraction-ambush-chance: 0.25
+  interval-seconds: 50
+  spawn-chance-per-player: 0.60
+  min-distance: 22
+  max-distance: 36
+  max-nearby-hostiles: 9
+  # Tense extraction ambush chance (spawns 1 guard with line-of-sight)
+  extraction-ambush-chance: 0.45
 
 # Bonus ore drop multiplier (applies to natural ores broken without Silk Touch)
 ore-bonus:
@@ -136,8 +136,8 @@ themes:
     time: 18000
     weather: "clear"
     description: "Nether extraction! Ghasts, Blazes, Wither Skeletons & Brutes — 2.5x Ores & Debris!"
-    health-multiplier: 1.2
-    damage-multiplier: 1.0
+    health-multiplier: 1.4
+    damage-multiplier: 1.25
     ore-multiplier: 2.5
     mobs:
       - GHAST
@@ -151,8 +151,8 @@ themes:
     time: 18000
     weather: "clear"
     description: "Perpetual midnight! Wither Skeletons, Cave Spiders, Creepers & Endermen — 3.0x Ores!"
-    health-multiplier: 1.25
-    damage-multiplier: 1.0
+    health-multiplier: 1.45
+    damage-multiplier: 1.25
     ore-multiplier: 3.0
     mobs:
       - WITHER_SKELETON
@@ -166,8 +166,8 @@ themes:
     time: 18000
     weather: "thunder"
     description: "Endless midnight thunderstorm! Ghasts, Breezes, Phantoms & Strays — 2.2x Ores!"
-    health-multiplier: 1.15
-    damage-multiplier: 1.0
+    health-multiplier: 1.35
+    damage-multiplier: 1.2
     ore-multiplier: 2.2
     mobs:
       - GHAST
@@ -181,8 +181,8 @@ themes:
     time: 13000
     weather: "rain"
     description: "Stormy dusk raid! Ravagers, Vindicators & Pillagers — 2.2x Ores!"
-    health-multiplier: 1.2
-    damage-multiplier: 1.0
+    health-multiplier: 1.4
+    damage-multiplier: 1.25
     ore-multiplier: 2.2
     mobs:
       - RAVAGER
@@ -194,8 +194,8 @@ themes:
     time: 18000
     weather: "clear"
     description: "The End extraction! Shulkers, Endermen, Phantoms & Ghasts — 3.0x Bonus Loot!"
-    health-multiplier: 1.25
-    damage-multiplier: 1.0
+    health-multiplier: 1.45
+    damage-multiplier: 1.25
     ore-multiplier: 3.0
     mobs:
       - SHULKER

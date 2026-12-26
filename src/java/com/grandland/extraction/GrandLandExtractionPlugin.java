@@ -116,6 +116,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private NamespacedKey keyUsesPdc;
     private NamespacedKey firPdc;
     private NamespacedKey firRarityPdc;
+    private NamespacedKey firBlueprintPdc;
     private final Map<UUID, TestSnapshot> testSnapshots = new HashMap<>();
     private final Map<UUID, Long> scavCooldownUntil = new HashMap<>();
     private final Map<UUID, List<ItemStack>> scavLootBoxes = new HashMap<>();
@@ -205,6 +206,8 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         this.keyUsesPdc = new NamespacedKey(this, "extract_key_uses");
         this.firPdc = new NamespacedKey(this, "found_in_raid");
         this.firRarityPdc = new NamespacedKey(this, "fir_rarity");
+        this.firBlueprintPdc = new NamespacedKey(this, "fir_blueprint");
+        getLogger().info("Loaded " + RaidBlueprintRegistry.totalCount() + " fixed Found-in-Raid blueprints: " + RaidBlueprintRegistry.countByRarity());
         loadSettings();
         loadState();
         loadTestSnapshots();
@@ -2290,11 +2293,10 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
 
     private ItemStack rollCacheItem() {
         int r = rng.nextInt(12);
+        if (r < 4) {
+            return RaidBlueprintRegistry.rollAndBuild("cache", "Loot Cache", rng, firPdc, firRarityPdc, firBlueprintPdc);
+        }
         ItemStack it = switch (r) {
-            case 0 -> makeEnchantedGear(Material.DIAMOND_SWORD, 1, 2, "cache");
-            case 1 -> makeEnchantedGear(Material.DIAMOND_PICKAXE, 1, 2, "cache");
-            case 2 -> makeEnchantedGear(Material.IRON_CHESTPLATE, 2, 3, "cache");
-            case 3 -> makeEnchantedGear(Material.BOW, 1, 2, "cache");
             case 4 -> makeRandomEnchantedBook(false);
             case 5 -> new ItemStack(Material.GOLDEN_APPLE, 1 + rng.nextInt(3));
             case 6 -> new ItemStack(Material.DIAMOND, 2 + rng.nextInt(5));
@@ -2311,17 +2313,10 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         ItemStack it;
         if (tier.equals("armory")) {
             int r = rng.nextInt(8);
-            it = switch (r) {
-                case 0 -> makeEnchantedGear(Material.DIAMOND_SWORD, 2, 4, "armory");
-                case 1 -> makeEnchantedGear(Material.DIAMOND_AXE, 2, 3, "armory");
-                case 2 -> makeEnchantedGear(Material.DIAMOND_HELMET, 2, 3, "armory");
-                case 3 -> makeEnchantedGear(Material.DIAMOND_CHESTPLATE, 2, 4, "armory");
-                case 4 -> makeEnchantedGear(Material.DIAMOND_LEGGINGS, 2, 3, "armory");
-                case 5 -> makeEnchantedGear(Material.DIAMOND_BOOTS, 2, 3, "armory");
-                case 6 -> makeEnchantedGear(Material.BOW, 2, 4, "armory");
-                default -> new ItemStack(Material.GOLDEN_APPLE, 3 + rng.nextInt(4));
-            };
-            return tagFoundInRaid(it, "Armory Vault");
+            if (r < 7) {
+                return RaidBlueprintRegistry.rollAndBuild("armory", "Armory Vault", rng, firPdc, firRarityPdc, firBlueprintPdc);
+            }
+            return tagFoundInRaid(new ItemStack(Material.GOLDEN_APPLE, 3 + rng.nextInt(4)), "Armory Vault");
         }
         if (tier.equals("vault")) {
             int r = rng.nextInt(7);
@@ -2335,13 +2330,13 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             };
             return tagFoundInRaid(it, "High-Value Vault");
         }
-        // Marked Room (top-tier Tarkov loot!)
+        // Marked Room (top-tier Tarkov loot — only place to roll 2.5% ULTIMATE mythic artifacts!)
         int r = rng.nextInt(9);
+        if (r < 4) {
+            return RaidBlueprintRegistry.rollAndBuild("marked", "Marked Room", rng, firPdc, firRarityPdc, firBlueprintPdc);
+        }
         it = switch (r) {
-            case 0 -> makeEnchantedGear(Material.NETHERITE_SWORD, 3, 5, "marked");
-            case 1 -> makeEnchantedGear(Material.NETHERITE_PICKAXE, 3, 4, "marked");
-            case 2 -> makeEnchantedGear(Material.NETHERITE_CHESTPLATE, 3, 4, "marked");
-            case 3, 4 -> makeRandomEnchantedBook(true);
+            case 4 -> makeRandomEnchantedBook(true);
             case 5 -> new ItemStack(Material.ANCIENT_DEBRIS, 2 + rng.nextInt(3));
             case 6 -> new ItemStack(Material.SHULKER_SHELL, 2 + rng.nextInt(3));
             case 7 -> new ItemStack(Material.ENCHANTED_GOLDEN_APPLE, 1);

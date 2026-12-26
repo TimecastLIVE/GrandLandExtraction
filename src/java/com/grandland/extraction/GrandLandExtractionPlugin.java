@@ -1471,7 +1471,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         return Bukkit.getWorld(getActiveWorldName());
     }
 
-    private boolean isMiningWorld(World w) {
+    boolean isMiningWorld(World w) {
         if (w == null) return false;
         String wn = w.getName();
         if (wn.equalsIgnoreCase(worldName) || wn.equalsIgnoreCase(getActiveWorldName())) return true;

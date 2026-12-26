@@ -94,7 +94,7 @@ final class RaidMountManager implements Listener {
         ROTVEIL_WARHORSE("rotveil_warhorse", "Rotveil Warhorse", MountRarity.LEGENDARY, EntityType.ZOMBIE_HORSE, Material.ROTTEN_FLESH,
             28.0, 0.31, 0.90, null, null, null, false, "Rare Undead Steed"),
         STORMHOOF_PRIME("stormhoof_prime", "Stormhoof Prime", MountRarity.LEGENDARY, EntityType.HORSE, Material.DIAMOND_HORSE_ARMOR,
-            28.0, 0.32, 0.94, Horse.Color.BUCKSKIN, Horse.Style.WHITE_DOTS, Material.DIAMOND_HORSE_ARMOR, true, "Enchanted Diamond Armor"),
+            28.0, 0.32, 0.94, Horse.Color.CREAMY, Horse.Style.WHITE_DOTS, Material.DIAMOND_HORSE_ARMOR, true, "Enchanted Diamond Armor"),
 
         // ULTIMATE (3) - Marked Room ONLY (2.5%)
         APEX_WARHORSE("apex_warhorse", "Apex Warhorse", MountRarity.ULTIMATE, EntityType.HORSE, Material.NETHER_STAR,

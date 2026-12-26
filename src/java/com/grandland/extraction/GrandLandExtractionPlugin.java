@@ -118,7 +118,10 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private NamespacedKey firRarityPdc;
     private NamespacedKey firBlueprintPdc;
     private NamespacedKey firSetPdc;
+    private NamespacedKey firMountPdc;
+    private NamespacedKey mountOwnerPdc;
     private RaidStatsManager statsManager;
+    private RaidMountManager mountManager;
     private final Set<UUID> pendingMia = new HashSet<>();
     private final Map<UUID, TestSnapshot> testSnapshots = new HashMap<>();
     private final Map<UUID, Long> scavCooldownUntil = new HashMap<>();
@@ -211,8 +214,13 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         this.firRarityPdc = new NamespacedKey(this, "fir_rarity");
         this.firBlueprintPdc = new NamespacedKey(this, "fir_blueprint");
         this.firSetPdc = new NamespacedKey(this, "fir_set");
+        this.firMountPdc = new NamespacedKey(this, "fir_mount");
+        this.mountOwnerPdc = new NamespacedKey(this, "mount_owner");
         this.statsManager = new RaidStatsManager(getDataFolder());
         this.statsManager.load();
+        this.mountManager = new RaidMountManager(this, getDataFolder(), firPdc, firRarityPdc, firMountPdc, mountOwnerPdc);
+        this.mountManager.load();
+        getServer().getPluginManager().registerEvents(this.mountManager, this);
         if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
             new ExtractionPlaceholderExpansion(this, this.statsManager).register();
             getLogger().info("Registered PlaceholderAPI expansion (%extract_*%).");
@@ -228,6 +236,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         if (getCommand("extract") != null) {
             getCommand("extract").setExecutor(this);
             getCommand("extract").setTabCompleter(this);
+        }
+        if (getCommand("mounts") != null) {
+            getCommand("mounts").setExecutor(this);
         }
 
         // Apply world settings & ensure zones exist once worlds are ready
@@ -264,6 +275,10 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         }
         sessions.clear();
         if (statsManager != null) statsManager.save();
+        if (mountManager != null) {
+            mountManager.dismissAll();
+            mountManager.save();
+        }
         saveState();
     }
 
@@ -1479,7 +1494,24 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (command.getName().equalsIgnoreCase("mounts")) {
+            if (!(sender instanceof Player p)) {
+                sender.sendMessage(color("&cPlayers only."));
+                return true;
+            }
+            mountManager.openStableGui(p);
+            return true;
+        }
         String sub = args.length == 0 ? "help" : args[0].toLowerCase(Locale.ROOT);
+
+        if (sub.equals("mounts") || sub.equals("mount") || sub.equals("stable")) {
+            if (!(sender instanceof Player p)) {
+                sender.sendMessage(color("&cPlayers only."));
+                return true;
+            }
+            mountManager.openStableGui(p);
+            return true;
+        }
 
         if (sub.equals("analytics") || sub.equals("telemetry")) {
             if (!sender.hasPermission("grandlandextraction.admin")) {
@@ -1755,7 +1787,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (args.length == 1) {
-            List<String> opts = new ArrayList<>(Arrays.asList("enter", "scav", "claim", "stats", "top", "zones", "vaults", "theme", "status"));
+            List<String> opts = new ArrayList<>(Arrays.asList("enter", "scav", "claim", "mounts", "stats", "top", "zones", "vaults", "theme", "status"));
             if (sender.hasPermission("grandlandextraction.admin")) {
                 opts.add("analytics");
                 opts.add("test");
@@ -2396,6 +2428,11 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private ItemStack rollCacheItem() {
         int r = rng.nextInt(12);
         if (r < 4) {
+            if (rng.nextDouble() < 0.08) {
+                ItemStack bridle = mountManager.rollAndBuildBridle("cache", "Loot Cache", rng);
+                recordRollTelemetry("cache", bridle);
+                return bridle;
+            }
             ItemStack rolled = RaidBlueprintRegistry.rollAndBuild("cache", "Loot Cache", rng, firPdc, firRarityPdc, firBlueprintPdc, firSetPdc);
             recordRollTelemetry("cache", rolled);
             return rolled;
@@ -2418,6 +2455,11 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         if (tier.equals("armory")) {
             int r = rng.nextInt(8);
             if (r < 7) {
+                if (rng.nextDouble() < 0.12) {
+                    ItemStack bridle = mountManager.rollAndBuildBridle("armory", "Armory Vault", rng);
+                    recordRollTelemetry("armory", bridle);
+                    return bridle;
+                }
                 ItemStack rolled = RaidBlueprintRegistry.rollAndBuild("armory", "Armory Vault", rng, firPdc, firRarityPdc, firBlueprintPdc, firSetPdc);
                 recordRollTelemetry("armory", rolled);
                 return rolled;
@@ -2439,6 +2481,11 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         // Marked Room (top-tier Tarkov loot — only place to roll 2.5% ULTIMATE mythic artifacts!)
         int r = rng.nextInt(9);
         if (r < 4) {
+            if (rng.nextDouble() < 0.15) {
+                ItemStack bridle = mountManager.rollAndBuildBridle("marked", "Marked Room", rng);
+                recordRollTelemetry("marked", bridle);
+                return bridle;
+            }
             ItemStack rolled = RaidBlueprintRegistry.rollAndBuild("marked", "Marked Room", rng, firPdc, firRarityPdc, firBlueprintPdc, firSetPdc);
             recordRollTelemetry("marked", rolled);
             return rolled;

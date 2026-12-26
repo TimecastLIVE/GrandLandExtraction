@@ -1,5 +1,5 @@
 name: GrandLandExtraction
-version: 1.10.3
+version: 1.11.0
 main: com.grandland.extraction.GrandLandExtractionPlugin
 api-version: '1.21'
 softdepend:
@@ -11,8 +11,12 @@ author: GrandLand
 commands:
   extract:
     description: Enter or manage the Grand Land Extraction Mining World
-    usage: /extract [enter|status|zones|theme|reset|reload]
+    usage: /extract [enter|scav|claim|mounts|stats|top|zones|vaults|theme|status|reset|reload]
     aliases: [extraction, raid, miningworld]
+  mounts:
+    description: Open your permanent Mount Stable GUI
+    usage: /mounts
+    aliases: [mount, stable]
 permissions:
   grandlandextraction.use:
     description: Allows entering the Extraction Mining World

@@ -2381,10 +2381,25 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         }
         Collections.shuffle(valid, rng);
         int count = Math.min(valid.size(), minEnch + rng.nextInt(Math.max(1, maxEnch - minEnch + 1)));
-        for (int i = 0; i < count; i++) {
-            Enchantment e = valid.get(i);
+        int maxOverMax = tier.equals("marked") ? 2 : (tier.equals("armory") ? 1 : 0);
+        double overMaxChance = tier.equals("marked") ? 0.60 : (tier.equals("armory") ? 0.25 : 0.0);
+        int overMaxCount = 0;
+        int added = 0;
+        for (Enchantment e : valid) {
+            if (added >= count) break;
+            // Guard broken mutually exclusive combos (working illegal combos like Infinity+Mending, multi-Prot, Sharpness+Smite are kept!)
+            if (e.equals(Enchantment.SILK_TOUCH) && it.containsEnchantment(Enchantment.LOOT_BONUS_BLOCKS)) continue;
+            if (e.equals(Enchantment.LOOT_BONUS_BLOCKS) && it.containsEnchantment(Enchantment.SILK_TOUCH)) continue;
+            if (e.equals(Enchantment.RIPTIDE) && (it.containsEnchantment(Enchantment.LOYALTY) || it.containsEnchantment(Enchantment.CHANNELING))) continue;
+            if ((e.equals(Enchantment.LOYALTY) || e.equals(Enchantment.CHANNELING)) && it.containsEnchantment(Enchantment.RIPTIDE)) continue;
+
             int lvl = Math.max(1, Math.min(e.getMaxLevel(), 1 + rng.nextInt(e.getMaxLevel())));
+            if (e.getMaxLevel() > 1 && overMaxCount < maxOverMax && rng.nextDouble() < overMaxChance) {
+                lvl = e.getMaxLevel() + 1;
+                overMaxCount++;
+            }
             it.addUnsafeEnchantment(e, lvl);
+            added++;
         }
 
         // Give every raid weapon/armor piece a unique Tarkov-inspired name colored by tier!

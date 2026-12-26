@@ -976,6 +976,10 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     // -------------------- Hostile Theme Spawner --------------------
 
     private void spawnThemeThreatNear(Player p, boolean ambush) {
+        spawnThemeThreatNear(p, ambush, "has spotted your extraction signal!");
+    }
+
+    private void spawnThemeThreatNear(Player p, boolean ambush, String reason) {
         World w = p.getWorld();
         Theme theme = getActiveTheme();
         if (theme == null || theme.mobs.isEmpty()) return;
@@ -1009,16 +1013,16 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             w.getChunkAtAsync(sx >> 4, sz >> 4).thenAccept(c ->
                 Bukkit.getScheduler().runTask(this, () -> {
                     if (p.isOnline() && isMiningWorld(p.getWorld()) && p.getWorld().equals(w)) {
-                        spawnThemeMobAtLoaded(p, w, type, mobName, sx, sz, ambush);
+                        spawnThemeMobAtLoaded(p, w, type, mobName, sx, sz, ambush, reason);
                     }
                 })
             );
             return;
         }
-        spawnThemeMobAtLoaded(p, w, type, mobName, sx, sz, ambush);
+        spawnThemeMobAtLoaded(p, w, type, mobName, sx, sz, ambush, reason);
     }
 
-    private void spawnThemeMobAtLoaded(Player p, World w, EntityType type, String mobName, int sx, int sz, boolean ambush) {
+    private void spawnThemeMobAtLoaded(Player p, World w, EntityType type, String mobName, int sx, int sz, boolean ambush, String reason) {
         int sy;
         if (type == EntityType.GHAST || type == EntityType.PHANTOM) {
             sy = Math.max(w.getHighestBlockYAt(sx, sz) + 8, p.getLocation().getBlockY() + 8);
@@ -1034,7 +1038,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         }
         if (spawned instanceof LivingEntity && ambush) {
             p.sendMessage(color("&8[&6Extraction&8] &c⚠ A hostile &4" + mobName.toLowerCase(Locale.ROOT).replace('_', ' ')
-                + " &chas spotted your extraction signal!"));
+                + " &c" + reason));
         }
     }
 
@@ -1289,11 +1293,12 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         double[] center = getBorderCenter(w);
         int maxR = Math.max(80, (int) (worldBorderRadius * 0.85));
         double minZoneDistSq = 300.0 * 300.0;
+        double minLootDistSq = 150.0 * 150.0;
 
         int bestX = (int) center[0], bestZ = (int) center[1];
         double bestScore = -1.0;
 
-        for (int attempt = 0; attempt < 60; attempt++) {
+        for (int attempt = 0; attempt < 80; attempt++) {
             int x = (int) center[0] + rng.nextInt(maxR * 2) - maxR;
             int z = (int) center[1] + rng.nextInt(maxR * 2) - maxR;
             double nearestZoneSq = Double.MAX_VALUE;
@@ -1301,11 +1306,21 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 double dSq = (zn.x - x) * (zn.x - x) + (zn.z - z) * (zn.z - z);
                 if (dSq < nearestZoneSq) nearestZoneSq = dSq;
             }
-            if (nearestZoneSq >= minZoneDistSq) {
+            double nearestLootSq = Double.MAX_VALUE;
+            for (VaultRecord vr : activeVaults.values()) {
+                double dSq = (vr.x - x) * (vr.x - x) + (vr.z - z) * (vr.z - z);
+                if (dSq < nearestLootSq) nearestLootSq = dSq;
+            }
+            for (int[] c : activeCaches) {
+                double dSq = (c[0] - x) * (c[0] - x) + (c[2] - z) * (c[2] - z);
+                if (dSq < nearestLootSq) nearestLootSq = dSq;
+            }
+            if (nearestZoneSq >= minZoneDistSq && nearestLootSq >= minLootDistSq) {
                 return new int[]{ x, z };
             }
-            if (nearestZoneSq > bestScore) {
-                bestScore = nearestZoneSq;
+            double score = Math.min(nearestZoneSq, nearestLootSq);
+            if (score > bestScore) {
+                bestScore = score;
                 bestX = x;
                 bestZ = z;
             }
@@ -1836,7 +1851,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                         activeCaches.remove(i);
                         saveState();
                         if (rng.nextDouble() < 0.45) {
-                            spawnThemeThreatNear(event.getPlayer(), true);
+                            spawnThemeThreatNear(event.getPlayer(), true, "heard you looting a cache!");
                         }
                         break;
                     }
@@ -1875,9 +1890,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
 
         // Spawn vault guard ambush!
         if (hostileSpawnerEnabled) {
-            spawnThemeThreatNear(p, true);
+            spawnThemeThreatNear(p, true, "heard you unlock the vault!");
             if (v.tier.equals("marked")) {
-                spawnThemeThreatNear(p, true);
+                spawnThemeThreatNear(p, true, "heard you unlock the Marked Room!");
             }
         }
     }
@@ -2179,10 +2194,14 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     }
 
     private void placeCacheBarrel(World w, int x, int y, int z) {
+        placeCacheBarrel(w, x, y, z, true);
+    }
+
+    private void placeCacheBarrel(World w, int x, int y, int z, boolean allowKey) {
         Block barrelBlock = w.getBlockAt(x, y, z);
         barrelBlock.setType(Material.BARREL, false);
         if (barrelBlock.getState() instanceof Barrel barrel) {
-            fillLootCache(barrel.getInventory());
+            fillLootCache(barrel.getInventory(), allowKey);
         }
         activeCaches.add(new int[]{ x, y, z });
         saveState();
@@ -2258,14 +2277,17 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                     }
                 }
             }
-            // Sandbag barricade outside front door
+            // Low bunker barricade outside front door (theme-matched walls instead of dirt!)
+            Material barricade = w.getEnvironment() == World.Environment.NETHER
+                ? Material.BLACKSTONE_WALL
+                : (w.getEnvironment() == World.Environment.THE_END ? Material.END_STONE_BRICK_WALL : Material.DEEPSLATE_BRICK_WALL);
             for (int dx = -2; dx <= 2; dx++) {
                 if (dx == 0) continue;
-                w.getBlockAt(cx + dx, cy, cz + 6).setType(Material.COARSE_DIRT, false);
+                w.getBlockAt(cx + dx, cy, cz + 6).setType(barricade, false);
             }
             w.getBlockAt(cx, cy + 3, cz).setType(lantern, false);
-            placeCacheBarrel(w, cx - 3, cy, cz - 3);
-            placeCacheBarrel(w, cx + 3, cy, cz - 3);
+            placeCacheBarrel(w, cx - 3, cy, cz - 3, false);
+            placeCacheBarrel(w, cx + 3, cy, cz - 3, false);
             w.getBlockAt(cx, cy - 1, cz - 3).setType(Material.CHISELED_DEEPSLATE, false);
             Block chest = w.getBlockAt(cx, cy, cz - 3);
             chest.setType(Material.CHEST, false);
@@ -2299,8 +2321,8 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 w.getBlockAt(cx + dx, cy + 1, cz - 1).setType(Material.IRON_BARS, false);
             }
             w.getBlockAt(cx, cy + 3, cz - 2).setType(lantern, false);
-            placeCacheBarrel(w, cx - 4, cy, cz + 1);
-            placeCacheBarrel(w, cx + 4, cy, cz - 2);
+            placeCacheBarrel(w, cx - 4, cy, cz + 1, false);
+            placeCacheBarrel(w, cx + 4, cy, cz - 2, false);
             w.getBlockAt(cx, cy - 1, cz - 3).setType(Material.CHISELED_DEEPSLATE, false);
             Block chest = w.getBlockAt(cx, cy, cz - 3);
             chest.setType(Material.CHEST, false);
@@ -2396,13 +2418,17 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     }
 
     private void fillLootCache(Inventory inv) {
+        fillLootCache(inv, true);
+    }
+
+    private void fillLootCache(Inventory inv, boolean allowKey) {
         inv.clear();
         int rolls = 3 + rng.nextInt(4); // 3 to 6 items
         for (int i = 0; i < rolls; i++) {
             ItemStack item = rollCacheItem();
             inv.setItem(randomEmptySlot(inv), item);
         }
-        if (rng.nextDouble() < cacheKeyChance) {
+        if (allowKey && rng.nextDouble() < cacheKeyChance) {
             String tier = rollRandomKeyTier(false);
             inv.setItem(randomEmptySlot(inv), createExtractionKey(tier, defaultUsesForTier(tier)));
         }

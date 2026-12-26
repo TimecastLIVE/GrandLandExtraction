@@ -2716,7 +2716,18 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         Material[] foods = { Material.BREAD, Material.BAKED_POTATO, Material.COOKED_CHICKEN };
         p.getInventory().setItem(3, new ItemStack(foods[rng.nextInt(foods.length)], 8 + rng.nextInt(9)));
         p.getInventory().setItem(4, new ItemStack(Material.TORCH, 16 + rng.nextInt(17)));
-        p.getInventory().setItem(5, new ItemStack(Material.COBBLESTONE, 16 + rng.nextInt(33)));
+        if (miningWorld.getEnvironment() == World.Environment.THE_END) {
+            // End Outer Islands Scav traversal kit: 2 stacks Cobblestone + 4 Ender Pearls
+            p.getInventory().setItem(5, new ItemStack(Material.COBBLESTONE, 64));
+            p.getInventory().setItem(6, new ItemStack(Material.COBBLESTONE, 64));
+            p.getInventory().setItem(7, new ItemStack(Material.ENDER_PEARL, 4));
+        } else if (miningWorld.getEnvironment() == World.Environment.NETHER) {
+            // Nether Scav traversal kit: 1 stack Cobblestone + 2 Ender Pearls
+            p.getInventory().setItem(5, new ItemStack(Material.COBBLESTONE, 64));
+            p.getInventory().setItem(6, new ItemStack(Material.ENDER_PEARL, 2));
+        } else {
+            p.getInventory().setItem(5, new ItemStack(Material.COBBLESTONE, 16 + rng.nextInt(33)));
+        }
 
         p.setLevel(0);
         p.setExp(0f);

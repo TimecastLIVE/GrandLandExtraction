@@ -152,6 +152,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private double worldBorderRadius;
     private boolean pvpEnabled;
     private boolean disableKeepInventory;
+    private boolean disableAdvancements;
     private int raidDurationSeconds;
     private int extractChannelSeconds;
     private int zoneCount;
@@ -257,6 +258,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         this.worldBorderRadius = Math.max(100.0, getConfig().getDouble("world-border-radius", 1000.0));
         this.pvpEnabled = getConfig().getBoolean("pvp-enabled", true);
         this.disableKeepInventory = getConfig().getBoolean("disable-keep-inventory", true);
+        this.disableAdvancements = getConfig().getBoolean("disable-advancements", true);
         this.raidDurationSeconds = Math.max(60, getConfig().getInt("raid-duration-seconds", 900));
         this.extractChannelSeconds = Math.max(3, getConfig().getInt("extract-channel-seconds", 15));
 
@@ -843,6 +845,16 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 event.setDamage(event.getDamage() * theme.damageMultiplier);
             }
         }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onAdvancementCriterionGrant(com.destroystokyo.paper.event.player.PlayerAdvancementCriterionGrantEvent event) {
+        if (!disableAdvancements) return;
+        Player p = event.getPlayer();
+        if (p == null || !isMiningWorld(p.getWorld())) return;
+        Object keyObj = event.getAdvancement().getKey();
+        if (keyObj != null && String.valueOf(keyObj).startsWith("minecraft:recipes/")) return;
+        event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)

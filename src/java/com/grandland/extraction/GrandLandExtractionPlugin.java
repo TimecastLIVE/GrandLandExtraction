@@ -2514,6 +2514,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         if (n.startsWith("NETHERITE_")) return mat == Material.NETHERITE_INGOT;
         if (gear == Material.BOW || gear == Material.CROSSBOW) return mat == Material.STRING;
         if (gear == Material.TRIDENT) return mat == Material.PRISMARINE_SHARD;
+        if (gear == Material.ELYTRA) return mat == Material.PHANTOM_MEMBRANE;
         return false;
     }
 

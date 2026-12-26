@@ -117,6 +117,7 @@ final class RaidBlueprintRegistry {
         initChestplates();
         initLeggings();
         initBoots();
+        initElytras();
     }
 
     private static void assignSet(RaidSet set, String... names) {
@@ -785,5 +786,12 @@ final class RaidBlueprintRegistry {
         add(Rarity.ULTIMATE, Material.NETHERITE_BOOTS, "Steps of the Sovereign", Enchantment.PROTECTION_ENVIRONMENTAL, 6, Enchantment.PROTECTION_FALL, 5, Enchantment.DEPTH_STRIDER, 3, Enchantment.FROST_WALKER, 2, Enchantment.SOUL_SPEED, 4, Enchantment.DURABILITY, 4, Enchantment.MENDING, 1);
         add(Rarity.ULTIMATE, Material.NETHERITE_BOOTS, "Apex Extraction Treads", Enchantment.PROTECTION_ENVIRONMENTAL, 5, Enchantment.PROTECTION_FIRE, 5, Enchantment.PROTECTION_FALL, 5, Enchantment.DEPTH_STRIDER, 3, Enchantment.SOUL_SPEED, 4, Enchantment.DURABILITY, 4, Enchantment.MENDING, 1);
         add(Rarity.ULTIMATE, Material.NETHERITE_BOOTS, "Eclipse Striders", Enchantment.PROTECTION_ENVIRONMENTAL, 6, Enchantment.PROTECTION_EXPLOSIONS, 5, Enchantment.PROTECTION_FALL, 5, Enchantment.DEPTH_STRIDER, 3, Enchantment.SOUL_SPEED, 4, Enchantment.DURABILITY, 4, Enchantment.MENDING, 1);
+    }
+
+    // ==================== 11. MYTHIC ELYTRAS (3M = 3, Marked Room ONLY!) ====================
+    private static void initElytras() {
+        add(Rarity.ULTIMATE, Material.ELYTRA, "Wings of the Sovereign", Enchantment.PROTECTION_ENVIRONMENTAL, 5, Enchantment.PROTECTION_FIRE, 5, Enchantment.PROTECTION_FALL, 5, Enchantment.DURABILITY, 5, Enchantment.MENDING, 1);
+        add(Rarity.ULTIMATE, Material.ELYTRA, "Riftglider Prime", Enchantment.PROTECTION_ENVIRONMENTAL, 5, Enchantment.PROTECTION_EXPLOSIONS, 5, Enchantment.PROTECTION_FALL, 5, Enchantment.DURABILITY, 5, Enchantment.MENDING, 1);
+        add(Rarity.ULTIMATE, Material.ELYTRA, "Eclipse Pinions", Enchantment.PROTECTION_ENVIRONMENTAL, 6, Enchantment.PROTECTION_PROJECTILE, 5, Enchantment.PROTECTION_FALL, 5, Enchantment.DURABILITY, 5, Enchantment.MENDING, 1);
     }
 }

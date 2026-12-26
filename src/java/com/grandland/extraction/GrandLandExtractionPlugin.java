@@ -2407,6 +2407,21 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 rarityTag = "&7Common";
             }
 
+            if (isNamedRaidGear(item.getType())) {
+                if (rarityKey.equals("ULTIMATE")) {
+                    meta.setDisplayName(color("&c&l\u2726 " + pickUltimateGearName(item.getType()) + " \u2726"));
+                } else {
+                    String nameColor = switch (rarityKey) {
+                        case "LEGENDARY" -> "&6&l";
+                        case "EPIC" -> "&5&l";
+                        case "RARE" -> "&b&l";
+                        case "UNCOMMON" -> "&a";
+                        default -> "&7";
+                    };
+                    meta.setDisplayName(color(nameColor + pickUniqueGearName(item.getType())));
+                }
+            }
+
             List<String> lore = meta.hasLore() && meta.getLore() != null
                 ? new ArrayList<>(meta.getLore())
                 : new ArrayList<>();
@@ -2430,7 +2445,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         Collections.shuffle(valid, rng);
         int count = Math.min(valid.size(), minEnch + rng.nextInt(Math.max(1, maxEnch - minEnch + 1)));
         int maxOverMax = tier.equals("marked") ? 2 : (tier.equals("armory") ? 1 : 0);
-        double overMaxChance = tier.equals("marked") ? 0.60 : (tier.equals("armory") ? 0.25 : 0.0);
+        double overMaxChance = tier.equals("marked") ? 0.30 : (tier.equals("armory") ? 0.20 : 0.0);
         int overMaxCount = 0;
         int added = 0;
         for (Enchantment e : valid) {
@@ -2449,36 +2464,123 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             it.addUnsafeEnchantment(e, lvl);
             added++;
         }
-
-        // Give every raid weapon/armor piece a unique Tarkov-inspired name colored by tier!
-        ItemMeta meta = it.getItemMeta();
-        if (meta != null) {
-            String colorCode = tier.equals("marked") ? "&5&l" : (tier.equals("armory") ? "&b&l" : "&e");
-            meta.setDisplayName(color(colorCode + pickUniqueGearName(mat)));
-            it.setItemMeta(meta);
-        }
         return it;
+    }
+
+    private static boolean isNamedRaidGear(Material mat) {
+        String n = mat.name();
+        return n.endsWith("_SWORD") || n.endsWith("_AXE") || n.endsWith("_PICKAXE")
+            || mat == Material.BOW
+            || n.endsWith("_HELMET") || n.endsWith("_CHESTPLATE")
+            || n.endsWith("_LEGGINGS") || n.endsWith("_BOOTS");
     }
 
     private String pickUniqueGearName(Material mat) {
         String n = mat.name();
         String[] pool;
         if (n.endsWith("_SWORD")) {
-            pool = new String[]{ "Scav's Cleaver", "Riftbreaker", "Crimson Fang", "Raider's Edge", "Voidrender", "Ashblade", "Bloodstained Blade" };
+            pool = new String[]{
+                "Scav's Cleaver", "Riftbreaker", "Crimson Fang", "Raider's Edge", "Voidrender",
+                "Ashblade", "Bloodstained Blade", "Grimtooth", "Duskreaver", "Blackout Saber",
+                "Bunker Katana", "Redline Edge", "Ironfang Blade", "Hollowfang", "Scorched Claymore",
+                "Nightfall Cutlass", "Ember Talon", "Trench Longsword", "Rusted Heirloom", "Wraithblade"
+            };
         } else if (n.endsWith("_AXE")) {
-            pool = new String[]{ "Breacher's Hatchet", "Siege Cleaver", "Bonebreaker", "Ironjaw Axe", "Raider's Maul" };
+            pool = new String[]{
+                "Breacher's Hatchet", "Siege Cleaver", "Bonebreaker", "Ironjaw Axe", "Raider's Maul",
+                "Vault Ripper", "Timberwolf Axe", "Ashsplitter", "Bloodmoon Hatchet", "Bunker Chopper",
+                "Cinder Cleaver", "Grim Halberd", "Hollow Splitter", "Redline Tomahawk", "Stonejaw Axe",
+                "Dusk Hewing Axe", "Skullsplitter", "Trench Hatchet", "Blackout Splitter", "Warden's Cleaver"
+            };
         } else if (n.endsWith("_PICKAXE")) {
-            pool = new String[]{ "Deepcore Pick", "Veincutter", "Tunnel Rat's Pick", "Obsidian Breaker", "Rift Delver" };
+            pool = new String[]{
+                "Deepcore Pick", "Veincutter", "Tunnel Rat's Pick", "Obsidian Breaker", "Rift Delver",
+                "Shaftmaster's Pick", "Magma Boring Pick", "Bedrock Gnawer", "Cinder Mattock", "Quarry Fang",
+                "Orehound Pick", "Dustbiter", "Bunker Breaker", "Abyssal Excavator", "Cragsplitter",
+                "Shatterpoint Pick", "Ironvein Pick", "Seamripper", "Ashcore Pick", "Hollow Delver"
+            };
         } else if (mat == Material.BOW) {
-            pool = new String[]{ "Silent Stalker", "Dusk Recurve", "Sniper's Longbow", "Ghastbane", "Shadowdraw" };
+            pool = new String[]{
+                "Silent Stalker", "Dusk Recurve", "Sniper's Longbow", "Ghastbane", "Shadowdraw",
+                "Overwatch Bow", "Deadeye Recurve", "Whisperstring", "Redline Longbow", "Ashwind Bow",
+                "Nightwatch Bow", "Hollowstring", "Trench Marksman", "Raven's Draw", "Grimshot",
+                "Coldsnap Recurve", "Viper's Bow", "Blackout Longbow", "Fogpiercer", "Ridge Runner"
+            };
         } else if (n.endsWith("_HELMET")) {
-            pool = new String[]{ "Bulwark Helm", "Raider Visor", "Vanguard Crown", "Dreadguard Helmet", "Marked Guard Helm" };
+            pool = new String[]{
+                "Bulwark Helm", "Raider Visor", "Vanguard Crown", "Dreadguard Helmet", "Marked Guard Helm",
+                "Bunker Casque", "Ashmask Helm", "Redline Faceplate", "Trench Greathelm", "Ironclad Visor",
+                "Shadowcowl Helm", "Bastion Barbute", "Hollowguard Helm", "Siege Sallet", "Duskward Helm",
+                "Blackout Lid", "Skullcap of Ash", "Recon Dome", "Cindercrest Helm", "Warden's Visor"
+            };
         } else if (n.endsWith("_CHESTPLATE")) {
-            pool = new String[]{ "Raider's Plate", "Fortress Cuirass", "Marked Guard Aegis", "Netherborn Rig", "Tactical Vest" };
+            pool = new String[]{
+                "Raider's Plate", "Fortress Cuirass", "Marked Guard Aegis", "Netherborn Rig", "Tactical Vest",
+                "Bunker Carrier", "Ashforged Harness", "Redline Brigandine", "Ironwall Breastplate", "Duskplate Rig",
+                "Siegeguard Cuirass", "Hollowbone Mail", "Trench Vest", "Blackout Plate", "Bastion Shell",
+                "Cindersteel Coat", "Recon Carrier", "Vanguard Hauberk", "Warden's Breastplate", "Obsidian Rig"
+            };
         } else if (n.endsWith("_LEGGINGS")) {
-            pool = new String[]{ "Shadowstalker Greaves", "Siege Legplates", "Vanguard Greaves", "Riftwalker Legs" };
+            pool = new String[]{
+                "Shadowstalker Greaves", "Siege Legplates", "Vanguard Greaves", "Riftwalker Legs", "Raider Tassets",
+                "Bunker Chausses", "Ashbound Greaves", "Redline Legguards", "Trench Kneeguards", "Ironstride Legs",
+                "Duskrunner Greaves", "Hollowguard Legs", "Blackout Cuisse", "Bastion Legplates", "Cinderweave Legs",
+                "Recon Trousers", "Warden's Greaves", "Grimstride Legs", "Vaultguard Legs", "Obsidian Chausses"
+            };
         } else {
-            pool = new String[]{ "Fortress Treads", "Silent Striders", "Raider Boots", "Extraction Runners" };
+            pool = new String[]{
+                "Fortress Treads", "Silent Striders", "Raider Boots", "Extraction Runners", "Bunker Stompers",
+                "Ashstep Boots", "Redline Treads", "Trench Sabatons", "Ironmarch Boots", "Duskstep Runners",
+                "Hollowstep Boots", "Blackout Sabatons", "Bastion Greaves", "Cinderstep Boots", "Recon Sprint Boots",
+                "Vanguard Treads", "Warden's Sabatons", "Shadowfoot Boots", "Vault Runner Boots", "Obsidian Treads"
+            };
+        }
+        return pool[rng.nextInt(pool.length)];
+    }
+
+    private String pickUltimateGearName(Material mat) {
+        String n = mat.name();
+        String[] pool;
+        if (n.endsWith("_SWORD")) {
+            pool = new String[]{
+                "Sovereign of Ash", "The Last Extraction", "Eclipse Fang", "Crownbreaker",
+                "Godslayer's Edge", "Obsidian Requiem", "Starfall Blade", "Rift Sovereign"
+            };
+        } else if (n.endsWith("_AXE")) {
+            pool = new String[]{
+                "Cataclysm Maul", "Worldbreaker", "Throne Splitter", "Ashen Leviathan",
+                "Extinction Cleaver", "Soulforged Halberd", "Brimstone Sovereign", "Monolith Axe"
+            };
+        } else if (n.endsWith("_PICKAXE")) {
+            pool = new String[]{
+                "Heart of the Mantle", "Corebreaker Prime", "Worldeater Pick", "Astral Excavator",
+                "Abyssal Sovereign", "Bedrock Annihilator", "Titan's Mattock", "Eternity Delver"
+            };
+        } else if (mat == Material.BOW) {
+            pool = new String[]{
+                "Apex Horizon", "Starweaver Longbow", "The Final Whisper", "Voidpiercer",
+                "Sunless Recurve", "Omen of Silence", "Sovereign's Gaze", "Phantom Eclipse"
+            };
+        } else if (n.endsWith("_HELMET")) {
+            pool = new String[]{
+                "Crown of the Marked", "Aegis of Eternity", "Sovereign's Visage", "Eclipse Halo",
+                "Helm of the Undying", "Ashen Diadem", "Apex Warden Crown", "Obsidian Sovereign"
+            };
+        } else if (n.endsWith("_CHESTPLATE")) {
+            pool = new String[]{
+                "Mantle of the Apex", "Sovereign's Bulwark", "Heart of the Vault", "Eclipse Aegis",
+                "Immortal Carapace", "Ashen Citadel", "Obsidian Throneplate", "Last Bastion Rig"
+            };
+        } else if (n.endsWith("_LEGGINGS")) {
+            pool = new String[]{
+                "Striders of Eternity", "Sovereign's Tassets", "Apex Rift Greaves", "Eclipse Legplates",
+                "Ashen Colossus Legs", "Vaultborn Chausses", "Obsidian Marchers", "Immortal Greaves"
+            };
+        } else {
+            pool = new String[]{
+                "Steps of the Sovereign", "Apex Extraction Treads", "Eclipse Striders", "Horizon Walkers",
+                "Ashen Phantom Boots", "Immortal Sabatons", "Obsidian Windsteps", "Last Horizon Runners"
+            };
         }
         return pool[rng.nextInt(pool.length)];
     }

@@ -417,7 +417,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             int ocean = 0;
             for (int dx : offsets) {
                 for (int dz : offsets) {
-                    Biome b = w.getBiome(c[0] + dx, 64, c[1] + dz);
+                    org.bukkit.block.Biome b = w.getBiome(c[0] + dx, 64, c[1] + dz);
                     if (b != null && b.name().contains("OCEAN")) {
                         ocean++;
                     }

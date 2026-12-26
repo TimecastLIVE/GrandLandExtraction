@@ -691,7 +691,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             scavCooldownUntil.put(p.getUniqueId(), System.currentTimeMillis() + (scavCooldownSeconds * 1000L));
             Location exit = getExitLocation();
             restoreTestSnapshot(p, false);
-            p.teleport(exit);
+            safeExtractTeleport(p, exit);
             statsManager.recordExtraction(p, true, activeThemeId, extractedLoot, firRarityPdc, firBlueprintPdc);
 
             if (!extractedLoot.isEmpty()) {
@@ -725,7 +725,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         if (snap == null) {
             statsManager.recordExtraction(p, false, activeThemeId, collectAllPlayerItems(p), firRarityPdc, firBlueprintPdc);
         }
-        p.teleport(exit);
+        safeExtractTeleport(p, exit);
         p.playSound(p.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.9f, 1.0f);
         p.sendMessage(color("&8&m-----------------------------------------------------"));
         p.sendMessage(color("&a&lEXTRACTION SUCCESSFUL! &7(" + zone.label + ")"));
@@ -1397,10 +1397,51 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         return null;
     }
 
+    private void safeExtractTeleport(Player p, Location exit) {
+        p.setFallDistance(0.0f);
+        p.setVelocity(new org.bukkit.util.Vector(0, 0, 0));
+        p.setFireTicks(0);
+        p.setFreezeTicks(0);
+        p.removePotionEffect(org.bukkit.potion.PotionEffectType.POISON);
+        p.removePotionEffect(org.bukkit.potion.PotionEffectType.WITHER);
+        p.setNoDamageTicks(100); // 5 seconds of post-extraction spawn protection
+        p.teleport(exit);
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            if (p.isOnline()) {
+                p.setFallDistance(0.0f);
+                p.setFireTicks(0);
+            }
+        }, 1L);
+    }
+
     private Location getExitLocation() {
         World exitW = Bukkit.getWorld(exitWorldName);
         if (exitW == null) exitW = Bukkit.getWorlds().get(0);
-        return exitW.getSpawnLocation();
+        Location loc = exitW.getSpawnLocation().clone();
+        int x = loc.getBlockX();
+        int y = loc.getBlockY();
+        int z = loc.getBlockZ();
+        // If feet or head are inside a solid block, scan upward for 2 passable blocks
+        if (!exitW.getBlockAt(x, y, z).isPassable() || !exitW.getBlockAt(x, y + 1, z).isPassable()) {
+            for (int dy = 1; dy <= 10; dy++) {
+                if (exitW.getBlockAt(x, y + dy, z).isPassable() && exitW.getBlockAt(x, y + dy + 1, z).isPassable()) {
+                    y = y + dy;
+                    break;
+                }
+            }
+        } else if (exitW.getBlockAt(x, y - 1, z).isPassable()) {
+            // If standing in mid-air, snap down to the nearest floor (within 6 blocks)
+            for (int dy = 1; dy <= 6; dy++) {
+                if (!exitW.getBlockAt(x, y - dy - 1, z).isPassable()) {
+                    y = y - dy;
+                    break;
+                }
+            }
+        }
+        loc.setX(x + 0.5);
+        loc.setY(y);
+        loc.setZ(z + 0.5);
+        return loc;
     }
 
     private String getActiveWorldName() {

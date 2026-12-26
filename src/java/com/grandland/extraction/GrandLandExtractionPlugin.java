@@ -2387,7 +2387,10 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             }
             String rarityKey;
             String rarityTag;
-            if ((hasIllegalCombo && overMaxCount > 0) || overMaxCount >= 2) {
+            if (hasIllegalCombo && overMaxCount >= 2) {
+                rarityKey = "ULTIMATE";
+                rarityTag = "&c&l\u2726 ULTIMATE";
+            } else if ((hasIllegalCombo && overMaxCount == 1) || overMaxCount >= 2) {
                 rarityKey = "LEGENDARY";
                 rarityTag = "&6&lLEGENDARY";
             } else if (overMaxCount >= 1) {
@@ -2396,9 +2399,12 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             } else if (hasIllegalCombo) {
                 rarityKey = "RARE";
                 rarityTag = "&b&lRARE";
+            } else if (enchList.size() >= 3) {
+                rarityKey = "UNCOMMON";
+                rarityTag = "&aUncommon";
             } else {
-                rarityKey = "BASIC";
-                rarityTag = "&7Basic";
+                rarityKey = "COMMON";
+                rarityTag = "&7Common";
             }
 
             List<String> lore = meta.hasLore() && meta.getLore() != null

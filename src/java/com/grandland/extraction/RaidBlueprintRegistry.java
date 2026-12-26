@@ -798,8 +798,9 @@ final class RaidBlueprintRegistry {
     }
 
     private static Enchantment ench(String key) {
+        String target = "minecraft:" + key.toLowerCase(Locale.ROOT);
         for (Enchantment e : Enchantment.values()) {
-            if (e != null && e.getKey().getKey().equalsIgnoreCase(key)) {
+            if (e != null && (String.valueOf(e.getKey()).equalsIgnoreCase(target) || key.equalsIgnoreCase(e.getName()))) {
                 return e;
             }
         }

@@ -12,9 +12,9 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
-import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
@@ -253,6 +253,9 @@ final class RaidMountManager implements Listener {
             List<String> lore = new ArrayList<>();
             lore.add(color("&6\u2714 Found in Raid &8| " + def.rarity.badge + " &8(" + source + ")"));
             lore.add(color("&7Type: &f" + formatType(def.entityType) + " &8| &e" + def.special));
+            if (def.armor != null) {
+                lore.add(color("&7Armor: &f" + formatArmor(def)));
+            }
             lore.add(color("&7HP: &c" + (int) def.maxHp + " &8| &7Speed: &b" + String.format(Locale.US, "%.0f%%", (def.speed / 0.225) * 100.0)
                 + " &8| &7Jump: &a" + String.format(Locale.US, "%.0f%%", (def.jump / 0.70) * 100.0)));
             lore.add(color("&8&m------------------------"));
@@ -291,6 +294,9 @@ final class RaidMountManager implements Listener {
                     List<String> lore = new ArrayList<>();
                     lore.add(color(d.rarity.badge + " &8| &f" + formatType(d.entityType)));
                     lore.add(color("&7Special: &e" + d.special));
+                    if (d.armor != null) {
+                        lore.add(color("&7Armor: &f" + formatArmor(d)));
+                    }
                     lore.add(color("&7HP: &c" + (int) d.maxHp + " &8| &7Speed: &b" + String.format(Locale.US, "%.0f%%", (d.speed / 0.225) * 100.0)
                         + " &8| &7Jump: &a" + String.format(Locale.US, "%.0f%%", (d.jump / 0.70) * 100.0)));
                     long cd = deathCooldownUntil.getOrDefault(p.getUniqueId() + ":" + d.id, 0L);
@@ -444,10 +450,26 @@ final class RaidMountManager implements Listener {
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    public void onMountInventoryOpen(InventoryOpenEvent event) {
-        if (event.getInventory().getHolder() instanceof Entity ent) {
-            if (ent.getPersistentDataContainer().has(mountOwnerPdc, PersistentDataType.STRING)) {
+    public void onMountInventoryClick(InventoryClickEvent event) {
+        if (!(event.getView().getTopInventory().getHolder() instanceof Entity ent)) return;
+        if (!ent.getPersistentDataContainer().has(mountOwnerPdc, PersistentDataType.STRING)) return;
+        int topSize = event.getView().getTopInventory().getSize();
+        if (event.getRawSlot() < topSize
+                || event.isShiftClick()
+                || event.getAction() == InventoryAction.COLLECT_TO_CURSOR) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onMountInventoryDrag(InventoryDragEvent event) {
+        if (!(event.getView().getTopInventory().getHolder() instanceof Entity ent)) return;
+        if (!ent.getPersistentDataContainer().has(mountOwnerPdc, PersistentDataType.STRING)) return;
+        int topSize = event.getView().getTopInventory().getSize();
+        for (int rawSlot : event.getRawSlots()) {
+            if (rawSlot < topSize) {
                 event.setCancelled(true);
+                return;
             }
         }
     }
@@ -518,6 +540,17 @@ final class RaidMountManager implements Listener {
         if (plugin.isMiningWorld(event.getPlayer().getWorld())) {
             dismissFor(event.getPlayer().getUniqueId());
         }
+    }
+
+    private static String formatArmor(MountDef d) {
+        String name = switch (d.armor) {
+            case IRON_HORSE_ARMOR -> "Iron Horse Armor";
+            case GOLDEN_HORSE_ARMOR -> "Gold Horse Armor";
+            case DIAMOND_HORSE_ARMOR -> "Diamond Horse Armor";
+            case LEATHER_HORSE_ARMOR -> "Leather Horse Armor";
+            default -> d.armor.name();
+        };
+        return d.enchantedArmor ? name + " (Protection IV)" : name;
     }
 
     private static String formatType(EntityType t) {

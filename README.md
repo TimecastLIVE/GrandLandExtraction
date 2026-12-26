@@ -1,4 +1,4 @@
-# GrandLandExtraction (`v1.11.3`)
+# GrandLandExtraction (`v1.11.5`)
 
 Tarkov-style **PvPvE Extraction Mining World** plugin for Paper (`1.21+` / `26.2+`, pure Java 17 / Paper API, zero NMS).
 
@@ -70,7 +70,7 @@ Wearing all **4 matching armor pieces** grants a passive **4-Piece Armor Bonus**
 - `/extract analytics` *(Admin)* — Per-theme balance telemetry & recent rare extractions
 - `/extract test` / `/extract scavtest` *(Admin)* — Safe sandbox raids (restores real inventory, excluded from stats)
 - `/extract givekey <player> <armory|vault|marked>` *(Admin)* — Give a raid key
-- `/extract reset` / `/extract reload` *(Admin)* — Regenerate world & rotate theme / reload `config.yml`
+- `/extract reset [theme]` / `/extract reload` *(Admin)* — Regenerate world (auto-picking a land-rich Overworld region) & rotate/select theme / reload `config.yml`
 
 ## Build
 ```bash

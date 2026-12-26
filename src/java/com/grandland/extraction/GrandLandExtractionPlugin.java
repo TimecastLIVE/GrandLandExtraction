@@ -194,6 +194,8 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
 
     // Persistent Runtime State
     private String activeThemeId;
+    private double overworldCenterX = 0.0;
+    private double overworldCenterZ = 0.0;
     private final List<Zone> activeZones = new ArrayList<>();
     private String lastResetDate = "";
     private final Set<Integer> warningsSentToday = new HashSet<>();
@@ -395,7 +397,43 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         if (w != null && w.getEnvironment() == World.Environment.THE_END) {
             return new double[]{ 2000.0, 2000.0 };
         }
+        if (w != null && w.getEnvironment() == World.Environment.NORMAL) {
+            return new double[]{ overworldCenterX, overworldCenterZ };
+        }
         return new double[]{ 0.0, 0.0 };
+    }
+
+    private void pickLandRichOverworldCenter(World w) {
+        if (w == null || w.getEnvironment() != World.Environment.NORMAL) return;
+        int[][] candidates = {
+            {0, 0}, {2500, 0}, {-2500, 0}, {0, 2500}, {0, -2500},
+            {2500, 2500}, {-2500, 2500}, {2500, -2500}, {-2500, -2500},
+            {5000, 0}, {-5000, 0}, {0, 5000}, {0, -5000}
+        };
+        int[] offsets = { -700, -350, 0, 350, 700 };
+        int bestOcean = Integer.MAX_VALUE;
+        double bestX = 0.0, bestZ = 0.0;
+        for (int[] c : candidates) {
+            int ocean = 0;
+            for (int dx : offsets) {
+                for (int dz : offsets) {
+                    Biome b = w.getBiome(c[0] + dx, 64, c[1] + dz);
+                    if (b != null && b.name().contains("OCEAN")) {
+                        ocean++;
+                    }
+                }
+            }
+            if (ocean < bestOcean) {
+                bestOcean = ocean;
+                bestX = c[0];
+                bestZ = c[1];
+            }
+            if (ocean <= 5) break; // <=20% ocean — great land-rich seed!
+        }
+        this.overworldCenterX = bestX;
+        this.overworldCenterZ = bestZ;
+        getLogger().info("Selected land-rich Overworld raid center (" + (int) bestX + ", " + (int) bestZ
+            + ") with " + (bestOcean * 4) + "% ocean sample.");
     }
 
     private void applyWorldSettings() {
@@ -1084,6 +1122,33 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     }
 
     private void triggerWorldReset(CommandSender initiator) {
+        triggerWorldReset(initiator, null);
+    }
+
+    private void triggerWorldReset(CommandSender initiator, String requestedTheme) {
+        String resolvedThemeId = null;
+        if (requestedTheme != null && !requestedTheme.trim().isEmpty()) {
+            String q = requestedTheme.trim().toLowerCase(Locale.ROOT);
+            for (Map.Entry<String, Theme> e : themes.entrySet()) {
+                String idLow = e.getKey().toLowerCase(Locale.ROOT);
+                String nameLow = ChatColor.stripColor(color(e.getValue().displayName)).toLowerCase(Locale.ROOT);
+                if (idLow.equals(q)) {
+                    resolvedThemeId = e.getKey();
+                    break;
+                }
+                if (resolvedThemeId == null && (idLow.startsWith(q) || idLow.contains(q) || nameLow.contains(q))) {
+                    resolvedThemeId = e.getKey();
+                }
+            }
+            if (resolvedThemeId == null) {
+                if (initiator != null) {
+                    initiator.sendMessage(color("&8[&6Extraction&8] &cUnknown theme '&e" + requestedTheme
+                        + "&c'. Valid themes: &f" + String.join(", ", themes.keySet())));
+                }
+                return;
+            }
+        }
+
         World w = getMiningWorld();
         Location exit = getExitLocation();
         if (w != null) {
@@ -1094,7 +1159,11 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             }
         }
 
-        pickNextTheme();
+        if (resolvedThemeId != null) {
+            this.activeThemeId = resolvedThemeId;
+        } else {
+            pickNextTheme();
+        }
         activeZones.clear();
         saveState();
 
@@ -1112,6 +1181,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
 
         // Re-apply world border & spawn fresh random extraction zones once regen finishes
         Bukkit.getScheduler().runTaskLater(this, () -> {
+            pickLandRichOverworldCenter(getMiningWorld());
             applyWorldSettings();
             generateRandomZones();
             spawnRaidLootStructures();
@@ -1581,7 +1651,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 sender.sendMessage(color("&cNo permission."));
                 return true;
             }
-            triggerWorldReset(sender);
+            triggerWorldReset(sender, args.length >= 2 ? args[1] : null);
             return true;
         }
 
@@ -1824,6 +1894,12 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             String pre = args[0].toLowerCase(Locale.ROOT);
             opts.removeIf(s -> !s.startsWith(pre));
             return opts;
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("reset") && sender.hasPermission("grandlandextraction.admin")) {
+            List<String> ids = new ArrayList<>(themes.keySet());
+            String pre = args[1].toLowerCase(Locale.ROOT);
+            ids.removeIf(s -> !s.toLowerCase(Locale.ROOT).startsWith(pre));
+            return ids;
         }
         if (args.length == 2 && (args[0].equalsIgnoreCase("top") || args[0].equalsIgnoreCase("leaderboard"))) {
             List<String> cats = new ArrayList<>(Arrays.asList("rating", "extractions", "streak", "kills", "codex"));
@@ -2178,7 +2254,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             for (int i = 0; i < vaultCountPerTier; i++) {
                 final String t = tier;
                 Bukkit.getScheduler().runTaskLater(this, () ->
-                    findSafeLootSpotAsync(w, 6, loc -> {
+                    findSafeLootSpotAsync(w, 16, loc -> {
                         Block chestBlock = buildVaultPoi(w, loc.getBlockX(), loc.getBlockY(), loc.getBlockZ(), t);
                         String k = vaultKey(w.getName(), chestBlock.getX(), chestBlock.getY(), chestBlock.getZ());
                         activeVaults.put(k, new VaultRecord(w.getName(), chestBlock.getX(), chestBlock.getY(), chestBlock.getZ(), t, false));
@@ -2192,7 +2268,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         for (int i = 0; i < lootCacheCount; i++) {
             final int idx = i;
             Bukkit.getScheduler().runTaskLater(this, () ->
-                findSafeLootSpotAsync(w, 6, loc -> {
+                findSafeLootSpotAsync(w, 16, loc -> {
                     if (idx < 3) {
                         buildWatchtowerPoi(w, loc.getBlockX(), loc.getBlockY(), loc.getBlockZ());
                     } else if (idx < 6) {
@@ -3450,6 +3526,8 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             this.activeThemeId = savedTheme;
         }
         this.lastResetDate = yml.getString("last-reset-date", "");
+        this.overworldCenterX = yml.getDouble("overworld-center-x", 0.0);
+        this.overworldCenterZ = yml.getDouble("overworld-center-z", 0.0);
         activeZones.clear();
         ConfigurationSection zSec = yml.getConfigurationSection("zones");
         if (zSec != null) {
@@ -3497,6 +3575,8 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         YamlConfiguration yml = new YamlConfiguration();
         yml.set("active-theme", activeThemeId);
         yml.set("last-reset-date", lastResetDate);
+        yml.set("overworld-center-x", overworldCenterX);
+        yml.set("overworld-center-z", overworldCenterZ);
         for (int i = 0; i < activeZones.size(); i++) {
             Zone z = activeZones.get(i);
             String base = "zones.z" + i + ".";

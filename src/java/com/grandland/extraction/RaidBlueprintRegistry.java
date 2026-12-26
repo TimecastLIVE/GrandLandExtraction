@@ -339,7 +339,7 @@ final class RaidBlueprintRegistry {
         // Epic (5) - +1 over-max
         add(Rarity.EPIC, Material.DIAMOND_SWORD, "Grimtooth", Enchantment.DAMAGE_ALL, 6, Enchantment.DURABILITY, 3, Enchantment.MENDING, 1);
         add(Rarity.EPIC, Material.DIAMOND_SWORD, "Duskreaver", Enchantment.DAMAGE_ALL, 5, Enchantment.FIRE_ASPECT, 3, Enchantment.SWEEPING_EDGE, 3, Enchantment.DURABILITY, 3);
-        add(Rarity.EPIC, Material.NETHERITE_SWORD, "Scorched Claymore", Enchantment.DAMAGE_ALL, 5, Enchantment.LOOT_BONUS_MOBS, 4, Enchantment.DURABILITY, 3);
+        add(Rarity.EPIC, Material.NETHERITE_SWORD, "Scorched Claymore", Enchantment.DAMAGE_ALL, 5, Enchantment.FIRE_ASPECT, 2, Enchantment.LOOT_BONUS_MOBS, 4, Enchantment.DURABILITY, 3, Enchantment.MENDING, 1);
         add(Rarity.EPIC, Material.NETHERITE_SWORD, "Voidrender", Enchantment.DAMAGE_ALL, 6, Enchantment.KNOCKBACK, 2, Enchantment.DURABILITY, 3);
         add(Rarity.EPIC, Material.NETHERITE_SWORD, "Redline Executioner", Enchantment.DAMAGE_UNDEAD, 6, Enchantment.SWEEPING_EDGE, 3, Enchantment.MENDING, 1);
         // Legendary (4) - illegal combo + over-max OR 2x over-max
@@ -379,7 +379,7 @@ final class RaidBlueprintRegistry {
         add(Rarity.UNCOMMON, Material.DIAMOND_AXE, "Bloodmoon Hatchet", Enchantment.DAMAGE_ALL, 4, Enchantment.SILK_TOUCH, 1, Enchantment.DURABILITY, 2);
         add(Rarity.UNCOMMON, Material.DIAMOND_AXE, "Redline Tomahawk", Enchantment.DAMAGE_ALL, 3, Enchantment.DIG_SPEED, 3, Enchantment.MENDING, 1);
         // Rare (6) - working illegal combos
-        add(Rarity.RARE, Material.DIAMOND_AXE, "Vault Ripper", Enchantment.DAMAGE_ALL, 4, Enchantment.DAMAGE_UNDEAD, 4, Enchantment.DIG_SPEED, 4);
+        add(Rarity.RARE, Material.DIAMOND_AXE, "Vault Ripper", Enchantment.DAMAGE_ALL, 4, Enchantment.DAMAGE_UNDEAD, 4, Enchantment.DIG_SPEED, 4, Enchantment.DURABILITY, 3);
         add(Rarity.RARE, Material.DIAMOND_AXE, "Cinder Cleaver", Enchantment.DAMAGE_ALL, 5, Enchantment.DAMAGE_ARTHROPODS, 4, Enchantment.DURABILITY, 3);
         add(Rarity.RARE, Material.DIAMOND_AXE, "Grim Halberd", Enchantment.DAMAGE_UNDEAD, 5, Enchantment.DAMAGE_ARTHROPODS, 5, Enchantment.MENDING, 1);
         add(Rarity.RARE, Material.DIAMOND_AXE, "Hollow Splitter", Enchantment.DAMAGE_ALL, 5, Enchantment.DAMAGE_UNDEAD, 4, Enchantment.DIG_SPEED, 4, Enchantment.DURABILITY, 3);
@@ -436,7 +436,7 @@ final class RaidBlueprintRegistry {
         // Epic (5) - +1 over-max
         add(Rarity.EPIC, Material.DIAMOND_PICKAXE, "Ashcore Pick", Enchantment.DIG_SPEED, 6, Enchantment.DURABILITY, 3, Enchantment.MENDING, 1);
         add(Rarity.EPIC, Material.DIAMOND_PICKAXE, "Hollow Delver", Enchantment.DIG_SPEED, 5, Enchantment.LOOT_BONUS_BLOCKS, 4, Enchantment.DURABILITY, 3);
-        add(Rarity.EPIC, Material.NETHERITE_PICKAXE, "Mantle Bore", Enchantment.DIG_SPEED, 6, Enchantment.SILK_TOUCH, 1, Enchantment.DURABILITY, 3);
+        add(Rarity.EPIC, Material.NETHERITE_PICKAXE, "Mantle Bore", Enchantment.DIG_SPEED, 6, Enchantment.SILK_TOUCH, 1, Enchantment.DURABILITY, 3, Enchantment.MENDING, 1);
         add(Rarity.EPIC, Material.NETHERITE_PICKAXE, "Gemseeker Prime", Enchantment.DIG_SPEED, 5, Enchantment.LOOT_BONUS_BLOCKS, 4, Enchantment.MENDING, 1);
         add(Rarity.EPIC, Material.NETHERITE_PICKAXE, "Enduring Auger", Enchantment.DIG_SPEED, 5, Enchantment.DURABILITY, 4, Enchantment.SILK_TOUCH, 1, Enchantment.MENDING, 1);
         // Legendary (4) - 2x over-max
@@ -624,11 +624,11 @@ final class RaidBlueprintRegistry {
         add(Rarity.RARE, Material.DIAMOND_HELMET, "Hollowguard Helm", Enchantment.PROTECTION_ENVIRONMENTAL, 4, Enchantment.PROTECTION_FIRE, 4, Enchantment.OXYGEN, 3);
         add(Rarity.RARE, Material.DIAMOND_HELMET, "Siege Sallet", Enchantment.PROTECTION_FIRE, 4, Enchantment.PROTECTION_EXPLOSIONS, 4, Enchantment.MENDING, 1);
         add(Rarity.RARE, Material.DIAMOND_HELMET, "Duskward Helm", Enchantment.PROTECTION_ENVIRONMENTAL, 4, Enchantment.PROTECTION_FIRE, 3, Enchantment.PROTECTION_PROJECTILE, 3, Enchantment.DURABILITY, 3);
-        add(Rarity.RARE, Material.DIAMOND_HELMET, "Blackout Lid", Enchantment.PROTECTION_ENVIRONMENTAL, 4, Enchantment.PROTECTION_EXPLOSIONS, 3, Enchantment.WATER_WORKER, 1, Enchantment.MENDING, 1);
+        add(Rarity.RARE, Material.DIAMOND_HELMET, "Blackout Lid", Enchantment.PROTECTION_ENVIRONMENTAL, 4, Enchantment.PROTECTION_EXPLOSIONS, 3, Enchantment.OXYGEN, 3, Enchantment.WATER_WORKER, 1, Enchantment.MENDING, 1);
         // Epic (5) - +1 over-max
         add(Rarity.EPIC, Material.DIAMOND_HELMET, "Skullcap of Ash", Enchantment.PROTECTION_ENVIRONMENTAL, 5, Enchantment.DURABILITY, 3, Enchantment.MENDING, 1);
         add(Rarity.EPIC, Material.DIAMOND_HELMET, "Recon Dome", Enchantment.PROTECTION_ENVIRONMENTAL, 4, Enchantment.OXYGEN, 4, Enchantment.WATER_WORKER, 1, Enchantment.MENDING, 1);
-        add(Rarity.EPIC, Material.NETHERITE_HELMET, "Cindercrest Helm", Enchantment.PROTECTION_ENVIRONMENTAL, 5, Enchantment.OXYGEN, 3, Enchantment.DURABILITY, 3);
+        add(Rarity.EPIC, Material.NETHERITE_HELMET, "Cindercrest Helm", Enchantment.PROTECTION_ENVIRONMENTAL, 5, Enchantment.OXYGEN, 3, Enchantment.DURABILITY, 3, Enchantment.MENDING, 1);
         add(Rarity.EPIC, Material.NETHERITE_HELMET, "Warden's Visor", Enchantment.PROTECTION_ENVIRONMENTAL, 4, Enchantment.THORNS, 4, Enchantment.DURABILITY, 3, Enchantment.MENDING, 1);
         add(Rarity.EPIC, Material.NETHERITE_HELMET, "Obsidian Greathelm", Enchantment.PROTECTION_FIRE, 5, Enchantment.WATER_WORKER, 1, Enchantment.DURABILITY, 3, Enchantment.MENDING, 1);
         // Legendary (4)
@@ -764,26 +764,26 @@ final class RaidBlueprintRegistry {
         add(Rarity.UNCOMMON, Material.DIAMOND_BOOTS, "Hollowstep Boots", Enchantment.PROTECTION_ENVIRONMENTAL, 4, Enchantment.PROTECTION_FALL, 3, Enchantment.MENDING, 1);
         add(Rarity.UNCOMMON, Material.DIAMOND_BOOTS, "Blackout Sabatons", Enchantment.PROTECTION_EXPLOSIONS, 4, Enchantment.DEPTH_STRIDER, 3, Enchantment.DURABILITY, 3);
         // Rare (6) - Depth Strider + Frost Walker / multi-Prot illegal combos!
-        add(Rarity.RARE, Material.DIAMOND_BOOTS, "Glacier Striders", Enchantment.DEPTH_STRIDER, 3, Enchantment.FROST_WALKER, 2, Enchantment.PROTECTION_FALL, 4);
+        add(Rarity.RARE, Material.DIAMOND_BOOTS, "Glacier Striders", Enchantment.PROTECTION_ENVIRONMENTAL, 4, Enchantment.DEPTH_STRIDER, 3, Enchantment.FROST_WALKER, 2, Enchantment.PROTECTION_FALL, 4, Enchantment.DURABILITY, 3);
         add(Rarity.RARE, Material.DIAMOND_BOOTS, "Bastion Greaves", Enchantment.PROTECTION_ENVIRONMENTAL, 4, Enchantment.PROTECTION_FALL, 4, Enchantment.PROTECTION_FIRE, 4);
-        add(Rarity.RARE, Material.DIAMOND_BOOTS, "Vanguard Treads", Enchantment.PROTECTION_ENVIRONMENTAL, 4, Enchantment.PROTECTION_EXPLOSIONS, 4, Enchantment.DEPTH_STRIDER, 3);
+        add(Rarity.RARE, Material.DIAMOND_BOOTS, "Vanguard Treads", Enchantment.PROTECTION_ENVIRONMENTAL, 4, Enchantment.PROTECTION_EXPLOSIONS, 4, Enchantment.PROTECTION_FALL, 4, Enchantment.DEPTH_STRIDER, 3);
         add(Rarity.RARE, Material.DIAMOND_BOOTS, "Warden's Sabatons", Enchantment.DEPTH_STRIDER, 3, Enchantment.FROST_WALKER, 2, Enchantment.SOUL_SPEED, 3, Enchantment.MENDING, 1);
         add(Rarity.RARE, Material.DIAMOND_BOOTS, "Shadowfoot Boots", Enchantment.PROTECTION_ENVIRONMENTAL, 4, Enchantment.PROTECTION_PROJECTILE, 4, Enchantment.PROTECTION_FALL, 4, Enchantment.MENDING, 1);
         add(Rarity.RARE, Material.DIAMOND_BOOTS, "Vault Runner Boots", Enchantment.PROTECTION_ENVIRONMENTAL, 4, Enchantment.PROTECTION_FIRE, 3, Enchantment.DEPTH_STRIDER, 3, Enchantment.FROST_WALKER, 2);
         // Epic (5) - +1 over-max
-        add(Rarity.EPIC, Material.NETHERITE_BOOTS, "Obsidian Treads", Enchantment.PROTECTION_ENVIRONMENTAL, 5, Enchantment.PROTECTION_FALL, 4, Enchantment.DURABILITY, 3);
-        add(Rarity.EPIC, Material.DIAMOND_BOOTS, "Cloudstep Boots", Enchantment.PROTECTION_FALL, 5, Enchantment.DEPTH_STRIDER, 3, Enchantment.MENDING, 1);
-        add(Rarity.EPIC, Material.NETHERITE_BOOTS, "Soulfire Runners", Enchantment.SOUL_SPEED, 4, Enchantment.PROTECTION_ENVIRONMENTAL, 4, Enchantment.DURABILITY, 3, Enchantment.MENDING, 1);
+        add(Rarity.EPIC, Material.NETHERITE_BOOTS, "Obsidian Treads", Enchantment.PROTECTION_ENVIRONMENTAL, 5, Enchantment.PROTECTION_FALL, 4, Enchantment.DURABILITY, 3, Enchantment.MENDING, 1);
+        add(Rarity.EPIC, Material.DIAMOND_BOOTS, "Cloudstep Boots", Enchantment.PROTECTION_ENVIRONMENTAL, 4, Enchantment.PROTECTION_FALL, 5, Enchantment.DEPTH_STRIDER, 3, Enchantment.DURABILITY, 3, Enchantment.MENDING, 1);
+        add(Rarity.EPIC, Material.NETHERITE_BOOTS, "Soulfire Runners", Enchantment.SOUL_SPEED, 4, Enchantment.PROTECTION_ENVIRONMENTAL, 4, Enchantment.PROTECTION_FALL, 4, Enchantment.DURABILITY, 3, Enchantment.MENDING, 1);
         add(Rarity.EPIC, Material.NETHERITE_BOOTS, "Riptide Striders", Enchantment.DEPTH_STRIDER, 3, Enchantment.PROTECTION_FALL, 5, Enchantment.PROTECTION_ENVIRONMENTAL, 4, Enchantment.MENDING, 1);
         add(Rarity.EPIC, Material.NETHERITE_BOOTS, "Ironheel Sabatons", Enchantment.PROTECTION_ENVIRONMENTAL, 5, Enchantment.DURABILITY, 3, Enchantment.MENDING, 1);
         // Legendary (4)
         add(Rarity.LEGENDARY, Material.NETHERITE_BOOTS, "Windstep Greaves", Enchantment.PROTECTION_ENVIRONMENTAL, 5, Enchantment.PROTECTION_FALL, 5, Enchantment.DEPTH_STRIDER, 3, Enchantment.SOUL_SPEED, 3, Enchantment.MENDING, 1);
-        add(Rarity.LEGENDARY, Material.NETHERITE_BOOTS, "Permafrost Treads", Enchantment.PROTECTION_ENVIRONMENTAL, 5, Enchantment.DEPTH_STRIDER, 3, Enchantment.FROST_WALKER, 2, Enchantment.DURABILITY, 3, Enchantment.MENDING, 1);
-        add(Rarity.LEGENDARY, Material.NETHERITE_BOOTS, "Blazestep Boots", Enchantment.PROTECTION_ENVIRONMENTAL, 5, Enchantment.PROTECTION_FIRE, 4, Enchantment.SOUL_SPEED, 4, Enchantment.DURABILITY, 3, Enchantment.MENDING, 1);
+        add(Rarity.LEGENDARY, Material.NETHERITE_BOOTS, "Permafrost Treads", Enchantment.PROTECTION_ENVIRONMENTAL, 5, Enchantment.PROTECTION_FALL, 4, Enchantment.DEPTH_STRIDER, 3, Enchantment.FROST_WALKER, 2, Enchantment.DURABILITY, 3, Enchantment.MENDING, 1);
+        add(Rarity.LEGENDARY, Material.NETHERITE_BOOTS, "Blazestep Boots", Enchantment.PROTECTION_ENVIRONMENTAL, 5, Enchantment.PROTECTION_FIRE, 4, Enchantment.PROTECTION_FALL, 4, Enchantment.SOUL_SPEED, 4, Enchantment.DURABILITY, 3, Enchantment.MENDING, 1);
         add(Rarity.LEGENDARY, Material.NETHERITE_BOOTS, "Featherweight Rig", Enchantment.PROTECTION_ENVIRONMENTAL, 5, Enchantment.PROTECTION_FALL, 5, Enchantment.DURABILITY, 4, Enchantment.MENDING, 1);
         // Ultimate (3)
         add(Rarity.ULTIMATE, Material.NETHERITE_BOOTS, "Steps of the Sovereign", Enchantment.PROTECTION_ENVIRONMENTAL, 6, Enchantment.PROTECTION_FALL, 5, Enchantment.DEPTH_STRIDER, 3, Enchantment.FROST_WALKER, 2, Enchantment.SOUL_SPEED, 4, Enchantment.DURABILITY, 4, Enchantment.MENDING, 1);
         add(Rarity.ULTIMATE, Material.NETHERITE_BOOTS, "Apex Extraction Treads", Enchantment.PROTECTION_ENVIRONMENTAL, 5, Enchantment.PROTECTION_FIRE, 5, Enchantment.PROTECTION_FALL, 5, Enchantment.DEPTH_STRIDER, 3, Enchantment.SOUL_SPEED, 4, Enchantment.DURABILITY, 4, Enchantment.MENDING, 1);
-        add(Rarity.ULTIMATE, Material.NETHERITE_BOOTS, "Eclipse Striders", Enchantment.PROTECTION_ENVIRONMENTAL, 6, Enchantment.PROTECTION_EXPLOSIONS, 5, Enchantment.PROTECTION_FALL, 5, Enchantment.SOUL_SPEED, 4, Enchantment.DURABILITY, 4, Enchantment.MENDING, 1);
+        add(Rarity.ULTIMATE, Material.NETHERITE_BOOTS, "Eclipse Striders", Enchantment.PROTECTION_ENVIRONMENTAL, 6, Enchantment.PROTECTION_EXPLOSIONS, 5, Enchantment.PROTECTION_FALL, 5, Enchantment.DEPTH_STRIDER, 3, Enchantment.SOUL_SPEED, 4, Enchantment.DURABILITY, 4, Enchantment.MENDING, 1);
     }
 }

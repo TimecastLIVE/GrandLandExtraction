@@ -3027,9 +3027,10 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         if (meta != null) {
             meta.setDisplayName(color(keyDisplayName(tier)));
             meta.setLore(Arrays.asList(
+                color("&6\u2714 Found in Raid &8(Extraction Key)"),
                 color("&7Unlocks a " + vaultDisplayName(tier) + " &7inside Extraction Raids."),
                 color("&eUses Remaining: &f" + uses + " / " + defaultUsesForTier(tier)),
-                color("&8Tradeable on /flea — Risky to bring into a raid!")
+                color("&8Tradeable on /flea fir (0% tax) — Risky to bring into a raid!")
             ));
             // Visually distinguish all 3 tiers: Armory = Trial Key, Vault = Enchanted Trial Key, Marked = Enchanted Ominous Trial Key
             if (!"armory".equals(tier)) {
@@ -3039,6 +3040,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             PersistentDataContainer pdc = meta.getPersistentDataContainer();
             pdc.set(keyTierPdc, PersistentDataType.STRING, tier);
             pdc.set(keyUsesPdc, PersistentDataType.INTEGER, uses);
+            pdc.set(firPdc, PersistentDataType.BYTE, (byte) 1);
             key.setItemMeta(meta);
         }
         return key;

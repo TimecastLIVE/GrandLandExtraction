@@ -115,6 +115,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private NamespacedKey keyTierPdc;
     private NamespacedKey keyUsesPdc;
     private NamespacedKey firPdc;
+    private NamespacedKey firRarityPdc;
     private final Map<UUID, TestSnapshot> testSnapshots = new HashMap<>();
     private final Map<UUID, Long> scavCooldownUntil = new HashMap<>();
     private final Map<UUID, List<ItemStack>> scavLootBoxes = new HashMap<>();
@@ -203,6 +204,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         this.keyTierPdc = new NamespacedKey(this, "extract_key_tier");
         this.keyUsesPdc = new NamespacedKey(this, "extract_key_uses");
         this.firPdc = new NamespacedKey(this, "found_in_raid");
+        this.firRarityPdc = new NamespacedKey(this, "fir_rarity");
         loadSettings();
         loadState();
         loadTestSnapshots();
@@ -2360,12 +2362,52 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
 
         ItemMeta meta = item.getItemMeta();
         if (meta != null) {
+            Map<Enchantment, Integer> enchMap = new HashMap<>(item.getEnchantments());
+            if (meta instanceof org.bukkit.inventory.meta.EnchantmentStorageMeta esm && esm.hasStoredEnchants()) {
+                enchMap.putAll(esm.getStoredEnchants());
+            }
+            int overMaxCount = 0;
+            List<Enchantment> enchList = new ArrayList<>();
+            for (Map.Entry<Enchantment, Integer> entry : enchMap.entrySet()) {
+                Enchantment ench = entry.getKey();
+                if (ench == null) continue;
+                enchList.add(ench);
+                if (entry.getValue() > ench.getMaxLevel()) {
+                    overMaxCount++;
+                }
+            }
+            boolean hasIllegalCombo = false;
+            for (int i = 0; i < enchList.size() && !hasIllegalCombo; i++) {
+                for (int j = i + 1; j < enchList.size(); j++) {
+                    if (enchList.get(i).conflictsWith(enchList.get(j))) {
+                        hasIllegalCombo = true;
+                        break;
+                    }
+                }
+            }
+            String rarityKey;
+            String rarityTag;
+            if ((hasIllegalCombo && overMaxCount > 0) || overMaxCount >= 2) {
+                rarityKey = "LEGENDARY";
+                rarityTag = "&6&lLEGENDARY";
+            } else if (overMaxCount >= 1) {
+                rarityKey = "EPIC";
+                rarityTag = "&5&lEPIC";
+            } else if (hasIllegalCombo) {
+                rarityKey = "RARE";
+                rarityTag = "&b&lRARE";
+            } else {
+                rarityKey = "BASIC";
+                rarityTag = "&7Basic";
+            }
+
             List<String> lore = meta.hasLore() && meta.getLore() != null
                 ? new ArrayList<>(meta.getLore())
                 : new ArrayList<>();
-            lore.add(color("&6\u2714 Found in Raid &8(" + source + ")"));
+            lore.add(color("&6\u2714 Found in Raid &8| " + rarityTag + " &8(" + source + ")"));
             meta.setLore(lore);
             meta.getPersistentDataContainer().set(firPdc, PersistentDataType.BYTE, (byte) 1);
+            meta.getPersistentDataContainer().set(firRarityPdc, PersistentDataType.STRING, rarityKey);
             item.setItemMeta(meta);
         }
         return item;

@@ -470,7 +470,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                     }
                 }
             }
-            Iterator<int[]> cIt = activeCaches.iterator();
+            java.util.Iterator<int[]> cIt = activeCaches.iterator();
             boolean cachesChanged = false;
             while (cIt.hasNext()) {
                 int[] c = cIt.next();

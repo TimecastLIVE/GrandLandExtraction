@@ -412,6 +412,10 @@ final class RaidMountManager implements Listener {
 
         event.setCancelled(true);
         Player p = event.getPlayer();
+        if (plugin.isMiningWorld(p.getWorld())) {
+            p.sendMessage(color("&8[&6Mounts&8] &cYou must extract with this Bridle before binding it to your Stable!"));
+            return;
+        }
         Set<String> owned = unlocked.computeIfAbsent(p.getUniqueId(), k -> new LinkedHashSet<>());
         if (owned.contains(def.id)) {
             p.sendMessage(color("&8[&6Mounts&8] &eYou already own &f" + def.displayName + "&e! Sell this Bridle on &a/flea fir &e(0% tax)!"));

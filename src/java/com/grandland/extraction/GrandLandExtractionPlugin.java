@@ -1662,7 +1662,15 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         if (event.getHand() != EquipmentSlot.HAND) return;
         if (event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
         Block b = event.getClickedBlock();
-        if (b == null || !isMiningWorld(b.getWorld())) return;
+        if (b == null) return;
+        // Prevent accidentally burning an Extraction Raid Key on a vanilla Trial Chamber Vault!
+        if ("VAULT".equals(b.getType().name()) && (getKeyTier(event.getPlayer().getInventory().getItemInMainHand()) != null
+                || getKeyTier(event.getPlayer().getInventory().getItemInOffHand()) != null)) {
+            event.setCancelled(true);
+            event.getPlayer().sendMessage(color("&8[&6Extraction&8] &cThat's an Extraction Raid Key — use it on a Locked Raid Vault, not a Trial Chamber Vault!"));
+            return;
+        }
+        if (!isMiningWorld(b.getWorld())) return;
 
         VaultRecord v = activeVaults.get(vaultKey(b.getWorld().getName(), b.getX(), b.getY(), b.getZ()));
         if (v == null) {
@@ -2450,8 +2458,15 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         };
     }
 
+    private Material keyMaterialForTier(String tier) {
+        Material m = "marked".equals(tier)
+            ? Material.matchMaterial("OMINOUS_TRIAL_KEY")
+            : Material.matchMaterial("TRIAL_KEY");
+        return m != null ? m : Material.TRIPWIRE_HOOK;
+    }
+
     private ItemStack createExtractionKey(String tier, int uses) {
-        ItemStack key = new ItemStack(Material.TRIPWIRE_HOOK);
+        ItemStack key = new ItemStack(keyMaterialForTier(tier));
         ItemMeta meta = key.getItemMeta();
         if (meta != null) {
             meta.setDisplayName(color(keyDisplayName(tier)));
@@ -2460,8 +2475,11 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 color("&eUses Remaining: &f" + uses + " / " + defaultUsesForTier(tier)),
                 color("&8Tradeable on /flea — Risky to bring into a raid!")
             ));
-            meta.addEnchant(Enchantment.DURABILITY, 1, true);
-            meta.addItemFlags(ItemFlag.HIDE_ENCHANTS);
+            // Visually distinguish all 3 tiers: Armory = Trial Key, Vault = Enchanted Trial Key, Marked = Enchanted Ominous Trial Key
+            if (!"armory".equals(tier)) {
+                meta.addEnchant(Enchantment.DURABILITY, 1, true);
+                meta.addItemFlags(ItemFlag.HIDE_ENCHANTS);
+            }
             PersistentDataContainer pdc = meta.getPersistentDataContainer();
             pdc.set(keyTierPdc, PersistentDataType.STRING, tier);
             pdc.set(keyUsesPdc, PersistentDataType.INTEGER, uses);
@@ -2471,7 +2489,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     }
 
     private String getKeyTier(ItemStack item) {
-        if (item == null || item.getType() != Material.TRIPWIRE_HOOK || !item.hasItemMeta()) return null;
+        if (item == null || !item.hasItemMeta()) return null;
         ItemMeta meta = item.getItemMeta();
         if (meta == null) return null;
         return meta.getPersistentDataContainer().get(keyTierPdc, PersistentDataType.STRING);

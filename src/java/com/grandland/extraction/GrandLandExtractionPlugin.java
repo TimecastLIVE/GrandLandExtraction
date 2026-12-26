@@ -119,6 +119,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private final Map<UUID, Long> scavCooldownUntil = new HashMap<>();
     private final Map<UUID, List<ItemStack>> scavLootBoxes = new HashMap<>();
     private final Map<UUID, PartyDrop> activePartyDrops = new HashMap<>();
+    private final Map<UUID, List<UUID>> pendingPartyDrops = new HashMap<>();
 
     // Scav, Party & Death Crate Config
     private int scavCooldownSeconds;
@@ -577,20 +578,25 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     }
 
     private void spawnZoneParticles(World w, Zone z) {
+        int cx = ((int) z.x) >> 4;
+        int cz = ((int) z.z) >> 4;
+        if (!w.isChunkLoaded(cx, cz)) return;
         int baseY = findSafeZoneY(w, (int) z.x, (int) z.z);
         // Glowing vertical beacon beam
         for (int dy = 0; dy <= 24; dy += 2) {
             w.spawnParticle(Particle.END_ROD, z.x, baseY + dy, z.z, 2, 0.25, 0.2, 0.25, 0.01);
         }
-        // Ground perimeter ring
+        // Ground perimeter ring (only in already-loaded chunks — never force sync chunk load!)
         int points = 16;
         for (int i = 0; i < points; i++) {
             double angle = (2.0 * Math.PI * i) / points;
             double px = z.x + Math.cos(angle) * zoneRadius;
             double pz = z.z + Math.sin(angle) * zoneRadius;
-            int py = w.getEnvironment() == World.Environment.NETHER
+            int bx = (int) Math.floor(px);
+            int bz = (int) Math.floor(pz);
+            int py = (w.getEnvironment() == World.Environment.NETHER || !w.isChunkLoaded(bx >> 4, bz >> 4))
                 ? baseY
-                : (w.getHighestBlockYAt((int) Math.floor(px), (int) Math.floor(pz)) + 1);
+                : (w.getHighestBlockYAt(bx, bz) + 1);
             w.spawnParticle(Particle.FLAME, px, py + 0.2, pz, 1, 0, 0, 0, 0);
         }
     }
@@ -908,9 +914,24 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             ? (10 + rng.nextInt(10))
             : (hostileMinDist + rng.nextInt(Math.max(1, hostileMaxDist - hostileMinDist)));
         double angle = rng.nextDouble() * Math.PI * 2.0;
-        int sx = (int) Math.round(p.getLocation().getX() + Math.cos(angle) * dist);
-        int sz = (int) Math.round(p.getLocation().getZ() + Math.sin(angle) * dist);
+        final int sx = (int) Math.round(p.getLocation().getX() + Math.cos(angle) * dist);
+        final int sz = (int) Math.round(p.getLocation().getZ() + Math.sin(angle) * dist);
 
+        // Never force synchronous chunk generation on the main thread (prevents raid freezes!)
+        if (!w.isChunkLoaded(sx >> 4, sz >> 4)) {
+            w.getChunkAtAsync(sx >> 4, sz >> 4).thenAccept(c ->
+                Bukkit.getScheduler().runTask(this, () -> {
+                    if (p.isOnline() && isMiningWorld(p.getWorld()) && p.getWorld().equals(w)) {
+                        spawnThemeMobAtLoaded(p, w, type, mobName, sx, sz, ambush);
+                    }
+                })
+            );
+            return;
+        }
+        spawnThemeMobAtLoaded(p, w, type, mobName, sx, sz, ambush);
+    }
+
+    private void spawnThemeMobAtLoaded(Player p, World w, EntityType type, String mobName, int sx, int sz, boolean ambush) {
         int sy;
         if (type == EntityType.GHAST || type == EntityType.PHANTOM) {
             sy = Math.max(w.getHighestBlockYAt(sx, sz) + 8, p.getLocation().getBlockY() + 8);
@@ -2295,22 +2316,72 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 return;
             }
 
-            // First party member through the portal: create a fresh squad drop window!
-            findSafeRandomEntryAsync(activeWorld, true, 6, smartDrop -> {
-                if (!p.isOnline()) return;
-                RaidSession s = startRaidSession(p, true, smartDrop);
-                PartyDrop drop = new PartyDrop(activeWorld.getName(), smartDrop, s.allowedZones, System.currentTimeMillis());
-                drop.membersEntered.add(p.getUniqueId());
-                activePartyDrops.put(leader, drop);
-                p.teleport(smartDrop);
-                p.sendMessage(color("&8[&6Squad Drop&8] &aParty drop opened for &e" + partySyncWindowSeconds + "s&a! Teammates stepping through the Lobby Portal will spawn with you (max " + maxPartyRaidPlayers + ")."));
+            // Check if a teammate JUST stepped through the portal and is still loading the async drop chunk!
+            List<UUID> pending = pendingPartyDrops.get(leader);
+            if (pending != null) {
+                if (!pending.contains(p.getUniqueId())) {
+                    if (pending.size() >= maxPartyRaidPlayers) {
+                        p.sendMessage(color("&8[&6Extraction&8] &cParty raid is full (&e" + maxPartyRaidPlayers + "/" + maxPartyRaidPlayers + "&c max players per party)!"));
+                        p.teleport(getExitLocation());
+                        return;
+                    }
+                    pending.add(p.getUniqueId());
+                }
+                p.sendMessage(color("&8[&6Squad Drop&8] &7Syncing drop zone with your Party..."));
+                return;
+            }
 
-                for (UUID mId : members) {
-                    if (mId.equals(p.getUniqueId())) continue;
-                    Player mate = Bukkit.getPlayer(mId);
-                    if (mate != null && mate.isOnline() && !isMiningWorld(mate.getWorld())) {
-                        mate.sendMessage(color("&8[&6Squad Drop&8] &e" + p.getName() + " &adropped into Extraction! Step through the &bLobby Portal &awithin &e"
-                            + partySyncWindowSeconds + "s &ato spawn together (max " + maxPartyRaidPlayers + ")!"));
+            // First party member through the portal: lock pending queue synchronously so simultaneous portal entries NEVER split!
+            List<UUID> queue = new ArrayList<>();
+            queue.add(p.getUniqueId());
+            pendingPartyDrops.put(leader, queue);
+            p.sendMessage(color("&8[&6Squad Drop&8] &7Finding safe squad drop zone..."));
+
+            findSafeRandomEntryAsync(activeWorld, true, 6, smartDrop -> {
+                List<UUID> waiting = pendingPartyDrops.remove(leader);
+                if (waiting == null || waiting.isEmpty()) waiting = Collections.singletonList(p.getUniqueId());
+
+                // Pick shared opposite-side extraction zones once for the entire squad
+                RaidSession firstSession = null;
+                Set<String> sharedZones = new HashSet<>();
+                PartyDrop drop = null;
+
+                for (UUID memberId : waiting) {
+                    Player mp = Bukkit.getPlayer(memberId);
+                    if (mp == null || !mp.isOnline()) continue;
+                    Location squadLoc = (drop == null)
+                        ? smartDrop.clone()
+                        : smartDrop.clone().add((rng.nextDouble() - 0.5) * 2.0, 0, (rng.nextDouble() - 0.5) * 2.0);
+                    RaidSession s = startRaidSession(mp, true, squadLoc);
+                    if (firstSession == null) {
+                        firstSession = s;
+                        sharedZones.addAll(s.allowedZones);
+                        drop = new PartyDrop(activeWorld.getName(), smartDrop, sharedZones, System.currentTimeMillis());
+                        activePartyDrops.put(leader, drop);
+                    } else {
+                        s.allowedZones.clear();
+                        s.allowedZones.addAll(sharedZones);
+                    }
+                    drop.membersEntered.add(memberId);
+                    mp.teleport(squadLoc);
+                }
+
+                if (drop != null) {
+                    int count = drop.membersEntered.size();
+                    for (UUID memberId : drop.membersEntered) {
+                        Player mp = Bukkit.getPlayer(memberId);
+                        if (mp != null && mp.isOnline()) {
+                            mp.sendMessage(color("&8[&6Squad Drop&8] &aDropped with your Party (&e" + count + "/" + maxPartyRaidPlayers
+                                + "&a)! Portal sync stays open for &e" + partySyncWindowSeconds + "s&a."));
+                        }
+                    }
+                    for (UUID mId : members) {
+                        if (drop.membersEntered.contains(mId)) continue;
+                        Player mate = Bukkit.getPlayer(mId);
+                        if (mate != null && mate.isOnline() && !isMiningWorld(mate.getWorld())) {
+                            mate.sendMessage(color("&8[&6Squad Drop&8] &e" + p.getName() + " &adropped into Extraction! Step through the &bLobby Portal &awithin &e"
+                                + partySyncWindowSeconds + "s &ato spawn together (max " + maxPartyRaidPlayers + ")!"));
+                        }
                     }
                 }
             });

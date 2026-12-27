@@ -446,6 +446,8 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         if (w == null) return;
         w.setPVP(pvpEnabled);
         w.setDifficulty(Difficulty.HARD);
+        Bukkit.dispatchCommand(Bukkit.getConsoleSender(),
+            "minecraft:execute in minecraft:" + w.getName() + " run minecraft:gamerule minecraft:ender_pearls_vanish_on_death false");
         double[] center = getBorderCenter(w);
         WorldBorder border = w.getWorldBorder();
         border.setCenter(center[0], center[1]);

@@ -191,6 +191,11 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private final List<ItemStack> rareDrops = new ArrayList<>();
 
     private final Map<String, Theme> themes = new LinkedHashMap<>();
+    private final Set<UUID> inRaidPlayers = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    boolean isPlayerInRaid(UUID uuid) {
+        return uuid != null && inRaidPlayers.contains(uuid);
+    }
 
     // Persistent Runtime State
     private String activeThemeId;
@@ -829,7 +834,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
 
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
-        RaidSession s = sessions.remove(event.getPlayer().getUniqueId());
+        UUID uid = event.getPlayer().getUniqueId();
+        inRaidPlayers.remove(uid);
+        RaidSession s = sessions.remove(uid);
         if (s != null && s.bossBar != null) {
             s.bossBar.removeAll();
         }
@@ -901,6 +908,45 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         if (p.hasPermission("grandlandextraction.admin") && p.getGameMode() == GameMode.CREATIVE) return;
         event.setCancelled(true);
         p.sendMessage(color("&8[&6Extraction&8] &cPortals are disabled inside the Extraction Mining World! Use an &eExtraction Zone &cto escape."));
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onTeleportToRaiderCommand(PlayerCommandPreprocessEvent event) {
+        String raw = event.getMessage().trim();
+        if (!raw.startsWith("/")) return;
+        String[] parts = raw.substring(1).split("\\s+");
+        if (parts.length < 2) return;
+        String base = parts[0].toLowerCase(Locale.ROOT);
+        int colon = base.indexOf(':');
+        if (colon >= 0) base = base.substring(colon + 1);
+
+        String effective = base;
+        int targetIdx = 1;
+        if (base.equals("cmi") && parts.length >= 3) {
+            effective = parts[1].toLowerCase(Locale.ROOT);
+            targetIdx = 2;
+        }
+        if (parts.length <= targetIdx) return;
+        String targetArg = parts[targetIdx];
+        Player p = event.getPlayer();
+
+        if (effective.equals("tpa") || effective.equals("tpahere") || effective.equals("tpask") || effective.equals("call")) {
+            Player target = Bukkit.getPlayer(targetArg);
+            if (target != null && !target.equals(p) && isMiningWorld(target.getWorld())) {
+                event.setCancelled(true);
+                p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.8f, 1.0f);
+                p.sendMessage(color("&8[&6Extraction&8] &c\u26A0 &e" + target.getName()
+                    + " &cis currently &4&l[IN RAID]&c! Teleport requests are disabled until they extract."));
+            }
+            return;
+        }
+        if (effective.equals("tp") || effective.equals("tpo") || effective.equals("tphere")) {
+            Player target = Bukkit.getPlayer(targetArg);
+            if (target != null && !target.equals(p) && isMiningWorld(target.getWorld())) {
+                p.sendMessage(color("&8[&6Extraction&8] &e\u26A0 Heads up: &f" + target.getName()
+                    + " &eis currently &c[IN RAID]&e!"));
+            }
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -1279,6 +1325,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         s.bossBar = Bukkit.createBossBar(color("&cExtraction Raid Active"), BarColor.RED, BarStyle.SOLID);
         s.bossBar.addPlayer(p);
         sessions.put(p.getUniqueId(), s);
+        inRaidPlayers.add(p.getUniqueId());
 
         if (announce) {
             Theme t = getActiveTheme();
@@ -1318,6 +1365,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     }
 
     private void endRaidSession(Player p) {
+        inRaidPlayers.remove(p.getUniqueId());
         RaidSession s = sessions.remove(p.getUniqueId());
         if (s != null && s.bossBar != null) {
             s.bossBar.removeAll();

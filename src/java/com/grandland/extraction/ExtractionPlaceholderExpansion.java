@@ -44,15 +44,22 @@ final class ExtractionPlaceholderExpansion extends PlaceholderExpansion {
             return String.valueOf(RaidBlueprintRegistry.totalCount());
         }
         if (player == null) return "";
+        String key = params.toLowerCase(Locale.ROOT);
+        if ("in_raid".equals(key)) {
+            return plugin.isPlayerInRaid(player.getUniqueId()) ? "true" : "false";
+        }
+        if ("raid_tag".equals(key)) {
+            return plugin.isPlayerInRaid(player.getUniqueId()) ? " \u00A7c[IN RAID]" : "";
+        }
         RaidStatsManager.PlayerRaidStats st = stats.getPlayer(player.getUniqueId());
         if (st == null) {
-            return switch (params.toLowerCase(Locale.ROOT)) {
+            return switch (key) {
                 case "title" -> "Scav";
                 case "survival" -> "0.0%";
                 default -> "0";
             };
         }
-        return switch (params.toLowerCase(Locale.ROOT)) {
+        return switch (key) {
             case "rating" -> String.valueOf(st.getRating());
             case "title" -> st.getTitle();
             case "extractions" -> String.valueOf(st.totalExtractions());

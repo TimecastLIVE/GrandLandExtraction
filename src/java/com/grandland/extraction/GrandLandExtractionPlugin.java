@@ -3082,13 +3082,24 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         ItemStack key = new ItemStack(keyMaterialForTier(tier));
         ItemMeta meta = key.getItemMeta();
         if (meta != null) {
+            int maxUses = defaultUsesForTier(tier);
+            boolean fullUses = uses >= maxUses;
             meta.setDisplayName(color(keyDisplayName(tier)));
-            meta.setLore(Arrays.asList(
-                color("&6\u2714 Found in Raid &8(Extraction Key)"),
-                color("&7Unlocks a " + vaultDisplayName(tier) + " &7inside Extraction Raids."),
-                color("&eUses Remaining: &f" + uses + " / " + defaultUsesForTier(tier)),
-                color("&8Tradeable on /flea fir (0% tax) — Risky to bring into a raid!")
-            ));
+            if (fullUses) {
+                meta.setLore(Arrays.asList(
+                    color("&6\u2714 Found in Raid &8(Extraction Key)"),
+                    color("&7Unlocks a " + vaultDisplayName(tier) + " &7inside Extraction Raids."),
+                    color("&eUses Remaining: &f" + uses + " / " + maxUses),
+                    color("&8Tradeable on /flea fir (0% tax) — Risky to bring into a raid!")
+                ));
+            } else {
+                meta.setLore(Arrays.asList(
+                    color("&7Used Extraction Key &8(Not Found in Raid)"),
+                    color("&7Unlocks a " + vaultDisplayName(tier) + " &7inside Extraction Raids."),
+                    color("&eUses Remaining: &f" + uses + " / " + maxUses),
+                    color("&8Used keys cannot be listed on /flea — use remaining charges in raids!")
+                ));
+            }
             // Visually distinguish all 3 tiers: Armory = Trial Key, Vault = Enchanted Trial Key, Marked = Enchanted Ominous Trial Key
             if (!"armory".equals(tier)) {
                 meta.addEnchant(Enchantment.DURABILITY, 1, true);
@@ -3097,7 +3108,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             PersistentDataContainer pdc = meta.getPersistentDataContainer();
             pdc.set(keyTierPdc, PersistentDataType.STRING, tier);
             pdc.set(keyUsesPdc, PersistentDataType.INTEGER, uses);
-            pdc.set(firPdc, PersistentDataType.BYTE, (byte) 1);
+            if (fullUses) {
+                pdc.set(firPdc, PersistentDataType.BYTE, (byte) 1);
+            }
             key.setItemMeta(meta);
         }
         return key;

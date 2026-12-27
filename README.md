@@ -1,4 +1,4 @@
-# GrandLandExtraction (`v1.11.13`)
+# GrandLandExtraction (`v1.11.14`)
 
 Tarkov-style **PvPvE Extraction Mining World** plugin for Paper (`1.21+` / `26.2+`, pure Java 17 / Paper API, zero NMS).
 

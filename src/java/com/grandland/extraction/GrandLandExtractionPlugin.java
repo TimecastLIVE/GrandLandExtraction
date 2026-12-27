@@ -987,6 +987,31 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         if (!(entity instanceof Monster) && entity.getType() != EntityType.GHAST && entity.getType() != EntityType.PHANTOM && entity.getType() != EntityType.MAGMA_CUBE) {
             return;
         }
+        CreatureSpawnEvent.SpawnReason spawnReason = event.getSpawnReason();
+        boolean isCloseForcedReason = spawnReason == CreatureSpawnEvent.SpawnReason.CUSTOM
+            || spawnReason == CreatureSpawnEvent.SpawnReason.REINFORCEMENTS;
+        if (isCloseForcedReason) {
+            for (Player other : entity.getWorld().getPlayers()) {
+                if (other.getLocation().distanceSquared(entity.getLocation()) < 196.0) {
+                    event.setCancelled(true);
+                    return;
+                }
+            }
+        }
+        if (entity instanceof org.bukkit.entity.Zombie z && !z.isAdult()) {
+            boolean nearPlayer = false;
+            if (!isCloseForcedReason) {
+                for (Player other : entity.getWorld().getPlayers()) {
+                    if (other.getLocation().distanceSquared(entity.getLocation()) < 784.0) {
+                        nearPlayer = true;
+                        break;
+                    }
+                }
+            }
+            if (isCloseForcedReason || nearPlayer) {
+                z.setAdult();
+            }
+        }
         Theme theme = getActiveTheme();
         if (theme == null) return;
 
@@ -1096,7 +1121,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         }
 
         int dist = ambush
-            ? (10 + rng.nextInt(10))
+            ? (16 + rng.nextInt(11))
             : (hostileMinDist + rng.nextInt(Math.max(1, hostileMaxDist - hostileMinDist)));
         double angle = rng.nextDouble() * Math.PI * 2.0;
         final int sx = (int) Math.round(p.getLocation().getX() + Math.cos(angle) * dist);
@@ -1125,7 +1150,15 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         }
 
         Location loc = new Location(w, sx + 0.5, sy, sz + 0.5);
+        for (Player other : w.getPlayers()) {
+            if (other.getLocation().distanceSquared(loc) < 196.0) {
+                return;
+            }
+        }
         Entity spawned = w.spawnEntity(loc, type);
+        if (spawned instanceof org.bukkit.entity.Ageable ageable && !ageable.isAdult()) {
+            ageable.setAdult();
+        }
         if (spawned instanceof Mob mob && ambush && type != EntityType.ENDERMAN && p.hasLineOfSight(mob)) {
             // Only lock onto the raider during an active ambush with actual line-of-sight (no wall-hacking!)
             mob.setTarget(p);

@@ -496,7 +496,7 @@ final class RaidMountManager implements Listener {
         p.sendMessage(color("&8&m-----------------------------------------------------"));
     }
 
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onMountShiftInteract(PlayerInteractEntityEvent event) {
         if (event.getHand() != EquipmentSlot.HAND) return;
         Player p = event.getPlayer();
@@ -510,17 +510,24 @@ final class RaidMountManager implements Listener {
             p.sendMessage(color("&8[&6Mounts&8] &cYou cannot shear a Stable Mount's harness!"));
             return;
         }
-        if (!p.isSneaking()) return;
-        if (!ownerStr.equals(p.getUniqueId().toString())) {
+        boolean isOwner = ownerStr.equals(p.getUniqueId().toString());
+        if (isOwner) {
+            if (!p.isSneaking()) {
+                // Allow owners to mount/ride their own Stable Mount even inside other players' GriefDefender claims
+                event.setCancelled(false);
+                return;
+            }
             event.setCancelled(true);
-            p.sendMessage(color("&8[&6Mounts&8] &cThat mount belongs to another player!"));
+            ent.remove();
+            activeMount.remove(p.getUniqueId());
+            p.playSound(p.getLocation(), Sound.ITEM_ARMOR_EQUIP_LEATHER, 0.8f, 1.1f);
+            p.sendMessage(color("&8[&6Mounts&8] &aMount stowed back into your &e/mounts &aStable!"));
             return;
         }
-        event.setCancelled(true);
-        ent.remove();
-        activeMount.remove(p.getUniqueId());
-        p.playSound(p.getLocation(), Sound.ITEM_ARMOR_EQUIP_LEATHER, 0.8f, 1.1f);
-        p.sendMessage(color("&8[&6Mounts&8] &aMount stowed back into your &e/mounts &aStable!"));
+        if (p.isSneaking()) {
+            event.setCancelled(true);
+            p.sendMessage(color("&8[&6Mounts&8] &cThat mount belongs to another player!"));
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)

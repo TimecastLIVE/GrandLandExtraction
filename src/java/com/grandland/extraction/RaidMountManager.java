@@ -96,13 +96,15 @@ final class RaidMountManager implements Listener {
         STORMHOOF_PRIME("stormhoof_prime", "Stormhoof Prime", MountRarity.LEGENDARY, EntityType.HORSE, Material.DIAMOND_HORSE_ARMOR,
             28.0, 0.32, 0.94, Horse.Color.CREAMY, Horse.Style.WHITE_DOTS, Material.DIAMOND_HORSE_ARMOR, true, "Enchanted Diamond Armor"),
 
-        // ULTIMATE (3) - Marked Room ONLY (2.5%)
+        // ULTIMATE (4) - Marked Room ONLY (2.5%, Happy Ghast 0.5% ultra-rare!)
         APEX_WARHORSE("apex_warhorse", "Apex Warhorse", MountRarity.ULTIMATE, EntityType.HORSE, Material.NETHER_STAR,
             30.0, 0.34, 1.00, Horse.Color.BLACK, Horse.Style.WHITEFIELD, Material.DIAMOND_HORSE_ARMOR, true, "Maxed Mythic Steed"),
         PALE_RIDER("pale_rider", "Sovereign's Pale Rider", MountRarity.ULTIMATE, EntityType.SKELETON_HORSE, Material.SOUL_LANTERN,
             30.0, 0.34, 1.00, null, null, null, false, "Mythic Underwater Steed"),
         ASHEN_JUGGERNAUT("ashen_juggernaut", "Ashen Juggernaut", MountRarity.ULTIMATE, EntityType.ZOMBIE_HORSE, Material.MAGMA_CREAM,
-            30.0, 0.34, 1.00, null, null, null, false, "Mythic Undead Steed");
+            30.0, 0.34, 1.00, null, null, null, false, "Mythic Undead Steed"),
+        RIFTBOUND_GHAST("riftbound_ghast", "Riftbound Happy Ghast", MountRarity.ULTIMATE, null, Material.GHAST_TEAR,
+            40.0, 0.08, 0.0, null, null, null, true, "4-Seat Flying Mount", "HAPPY_GHAST", "PURPLE_HARNESS");
 
         final String id;
         final String displayName;
@@ -117,10 +119,19 @@ final class RaidMountManager implements Listener {
         final Material armor;
         final boolean enchantedArmor;
         final String special;
+        final String customEntityTypeName;
+        final String customHarnessMaterial;
 
         MountDef(String id, String displayName, MountRarity rarity, EntityType entityType, Material icon,
                  double maxHp, double speed, double jump, Horse.Color color, Horse.Style style,
                  Material armor, boolean enchantedArmor, String special) {
+            this(id, displayName, rarity, entityType, icon, maxHp, speed, jump, color, style, armor, enchantedArmor, special, null, null);
+        }
+
+        MountDef(String id, String displayName, MountRarity rarity, EntityType entityType, Material icon,
+                 double maxHp, double speed, double jump, Horse.Color color, Horse.Style style,
+                 Material armor, boolean enchantedArmor, String special,
+                 String customEntityTypeName, String customHarnessMaterial) {
             this.id = id;
             this.displayName = displayName;
             this.rarity = rarity;
@@ -134,6 +145,8 @@ final class RaidMountManager implements Listener {
             this.armor = armor;
             this.enchantedArmor = enchantedArmor;
             this.special = special;
+            this.customEntityTypeName = customEntityTypeName;
+            this.customHarnessMaterial = customHarnessMaterial;
         }
 
         static MountDef byId(String id) {
@@ -222,7 +235,8 @@ final class RaidMountManager implements Listener {
         double p = rng.nextDouble();
         MountRarity target;
         if ("marked".equals(containerTier)) {
-            if (p < 0.025) target = MountRarity.ULTIMATE;
+            if (p < 0.005) return buildBridle(MountDef.RIFTBOUND_GHAST, source); // 0.5% ultra-rare!
+            if (p < 0.030) target = MountRarity.ULTIMATE;
             else if (p < 0.25) target = MountRarity.LEGENDARY;
             else if (p < 0.65) target = MountRarity.EPIC;
             else target = MountRarity.RARE;
@@ -236,6 +250,7 @@ final class RaidMountManager implements Listener {
         }
         List<MountDef> pool = new ArrayList<>();
         for (MountDef d : MountDef.values()) {
+            if (d == MountDef.RIFTBOUND_GHAST) continue;
             if (d.rarity == target) pool.add(d);
         }
         MountDef chosen = pool.get(rng.nextInt(pool.size()));
@@ -252,12 +267,18 @@ final class RaidMountManager implements Listener {
             meta.setDisplayName(color(title));
             List<String> lore = new ArrayList<>();
             lore.add(color("&6\u2714 Found in Raid &8| " + def.rarity.badge + " &8(" + source + ")"));
-            lore.add(color("&7Type: &f" + formatType(def.entityType) + " &8| &e" + def.special));
-            if (def.armor != null) {
+            lore.add(color("&7Type: &f" + formatType(def) + " &8| &e" + def.special));
+            if (def.customHarnessMaterial != null) {
+                lore.add(color("&7Harness: &dPurple Harness (Glowing)"));
+            } else if (def.armor != null) {
                 lore.add(color("&7Armor: &f" + formatArmor(def)));
             }
-            lore.add(color("&7HP: &c" + (int) def.maxHp + " &8| &7Speed: &b" + String.format(Locale.US, "%.0f%%", (def.speed / 0.225) * 100.0)
-                + " &8| &7Jump: &a" + String.format(Locale.US, "%.0f%%", (def.jump / 0.70) * 100.0)));
+            if ("HAPPY_GHAST".equals(def.customEntityTypeName)) {
+                lore.add(color("&7HP: &c" + (int) def.maxHp + " &8| &7Flight Speed: &bUpgraded &8| &7Seats: &a4"));
+            } else {
+                lore.add(color("&7HP: &c" + (int) def.maxHp + " &8| &7Speed: &b" + String.format(Locale.US, "%.0f%%", (def.speed / 0.225) * 100.0)
+                    + " &8| &7Jump: &a" + String.format(Locale.US, "%.0f%%", (def.jump / 0.70) * 100.0)));
+            }
             lore.add(color("&8&m------------------------"));
             lore.add(color("&eRight-Click to bind permanently to &6/mounts"));
             lore.add(color("&8(Tradeable on /flea fir until claimed!)"));
@@ -280,10 +301,10 @@ final class RaidMountManager implements Listener {
 
         MountDef[] all = MountDef.values();
         long now = System.currentTimeMillis();
-        for (int i = 0; i < all.length && i < 20; i++) {
+        for (int i = 0; i < all.length && i < 21; i++) {
             MountDef d = all[i];
             boolean has = owned.contains(d.id);
-            ItemStack icon = new ItemStack(has ? d.icon : Material.GRAY_DYE);
+            ItemStack icon = new ItemStack(has ? resolveIcon(d) : Material.GRAY_DYE);
             ItemMeta meta = icon.getItemMeta();
             if (meta != null) {
                 if (has) {
@@ -292,13 +313,19 @@ final class RaidMountManager implements Listener {
                         : d.rarity.nameColor + d.displayName;
                     meta.setDisplayName(color(title));
                     List<String> lore = new ArrayList<>();
-                    lore.add(color(d.rarity.badge + " &8| &f" + formatType(d.entityType)));
+                    lore.add(color(d.rarity.badge + " &8| &f" + formatType(d)));
                     lore.add(color("&7Special: &e" + d.special));
-                    if (d.armor != null) {
+                    if (d.customHarnessMaterial != null) {
+                        lore.add(color("&7Harness: &dPurple Harness (Glowing)"));
+                    } else if (d.armor != null) {
                         lore.add(color("&7Armor: &f" + formatArmor(d)));
                     }
-                    lore.add(color("&7HP: &c" + (int) d.maxHp + " &8| &7Speed: &b" + String.format(Locale.US, "%.0f%%", (d.speed / 0.225) * 100.0)
-                        + " &8| &7Jump: &a" + String.format(Locale.US, "%.0f%%", (d.jump / 0.70) * 100.0)));
+                    if ("HAPPY_GHAST".equals(d.customEntityTypeName)) {
+                        lore.add(color("&7HP: &c" + (int) d.maxHp + " &8| &7Seats: &a4 &8| &bFlying Mount"));
+                    } else {
+                        lore.add(color("&7HP: &c" + (int) d.maxHp + " &8| &7Speed: &b" + String.format(Locale.US, "%.0f%%", (d.speed / 0.225) * 100.0)
+                            + " &8| &7Jump: &a" + String.format(Locale.US, "%.0f%%", (d.jump / 0.70) * 100.0)));
+                    }
                     long cd = deathCooldownUntil.getOrDefault(p.getUniqueId() + ":" + d.id, 0L);
                     if (cd > now) {
                         long secs = (cd - now + 999) / 1000;
@@ -315,7 +342,7 @@ final class RaidMountManager implements Listener {
                 } else {
                     meta.setDisplayName(color("&8Locked: " + d.rarity.nameColor + d.displayName));
                     List<String> lore = new ArrayList<>();
-                    lore.add(color(d.rarity.badge + " &8| &7" + formatType(d.entityType)));
+                    lore.add(color(d.rarity.badge + " &8| &7" + formatType(d)));
                     lore.add(color("&7Find this &6Bridle &7in Extraction raids"));
                     lore.add(color("&7or buy one unclaimed on &e/flea fir&7!"));
                     meta.setLore(lore);
@@ -352,7 +379,7 @@ final class RaidMountManager implements Listener {
         }
         dismissFor(p.getUniqueId());
         Location loc = p.getLocation();
-        Entity entity = p.getWorld().spawnEntity(loc, d.entityType);
+        Entity entity = p.getWorld().spawnEntity(loc, resolveEntityType(d));
         entity.setCustomName(color(d.rarity == MountRarity.ULTIMATE
             ? d.rarity.nameColor + "\u2726 " + d.displayName + " \u2726"
             : d.rarity.nameColor + d.displayName));
@@ -360,7 +387,43 @@ final class RaidMountManager implements Listener {
         entity.getPersistentDataContainer().set(mountOwnerPdc, PersistentDataType.STRING, p.getUniqueId().toString());
         entity.getPersistentDataContainer().set(firMountPdc, PersistentDataType.STRING, d.id);
 
-        if (entity instanceof LivingEntity le) {
+        if ("HAPPY_GHAST".equals(d.customEntityTypeName)) {
+            if (entity instanceof Ageable age) age.setAdult();
+            if (entity instanceof LivingEntity le) {
+                AttributeInstance hp = le.getAttribute(Attribute.GENERIC_MAX_HEALTH);
+                if (hp != null) {
+                    hp.setBaseValue(d.maxHp);
+                    le.setHealth(d.maxHp);
+                }
+                for (String attrName : new String[]{"FLYING_SPEED", "GENERIC_FLYING_SPEED"}) {
+                    try {
+                        Attribute flyAttr = Attribute.valueOf(attrName);
+                        AttributeInstance spd = le.getAttribute(flyAttr);
+                        if (spd != null) {
+                            spd.setBaseValue(d.speed);
+                            break;
+                        }
+                    } catch (IllegalArgumentException ignored) {}
+                }
+                if (d.customHarnessMaterial != null && le.getEquipment() != null) {
+                    try {
+                        Material harnessMat = Material.matchMaterial(d.customHarnessMaterial);
+                        if (harnessMat != null) {
+                            ItemStack harness = new ItemStack(harnessMat);
+                            harness.addUnsafeEnchantment(Enchantment.DURABILITY, 1);
+                            ItemMeta hm = harness.getItemMeta();
+                            if (hm != null) {
+                                hm.addItemFlags(ItemFlag.HIDE_ENCHANTS);
+                                harness.setItemMeta(hm);
+                            }
+                            EquipmentSlot bodySlot = EquipmentSlot.valueOf("BODY");
+                            le.getEquipment().setItem(bodySlot, harness);
+                            le.getEquipment().setDropChance(bodySlot, 0.0f);
+                        }
+                    } catch (Exception ignored) {}
+                }
+            }
+        } else if (entity instanceof LivingEntity le) {
             AttributeInstance hp = le.getAttribute(Attribute.GENERIC_MAX_HEALTH);
             if (hp != null) {
                 hp.setBaseValue(d.maxHp);
@@ -437,10 +500,17 @@ final class RaidMountManager implements Listener {
     public void onMountShiftInteract(PlayerInteractEntityEvent event) {
         if (event.getHand() != EquipmentSlot.HAND) return;
         Player p = event.getPlayer();
-        if (!p.isSneaking()) return;
         Entity ent = event.getRightClicked();
         String ownerStr = ent.getPersistentDataContainer().get(mountOwnerPdc, PersistentDataType.STRING);
         if (ownerStr == null) return;
+        ItemStack main = p.getInventory().getItemInMainHand();
+        ItemStack off = p.getInventory().getItemInOffHand();
+        if (main.getType() == Material.SHEARS || off.getType() == Material.SHEARS) {
+            event.setCancelled(true);
+            p.sendMessage(color("&8[&6Mounts&8] &cYou cannot shear a Stable Mount's harness!"));
+            return;
+        }
+        if (!p.isSneaking()) return;
         if (!ownerStr.equals(p.getUniqueId().toString())) {
             event.setCancelled(true);
             p.sendMessage(color("&8[&6Mounts&8] &cThat mount belongs to another player!"));
@@ -555,6 +625,30 @@ final class RaidMountManager implements Listener {
             default -> d.armor.name();
         };
         return d.enchantedArmor ? name + " (Protection IV)" : name;
+    }
+
+    private static EntityType resolveEntityType(MountDef d) {
+        if (d.customEntityTypeName != null) {
+            try {
+                return EntityType.valueOf(d.customEntityTypeName);
+            } catch (IllegalArgumentException ignored) {
+                return EntityType.GHAST;
+            }
+        }
+        return d.entityType;
+    }
+
+    private static Material resolveIcon(MountDef d) {
+        if (d.customHarnessMaterial != null) {
+            Material m = Material.matchMaterial(d.customHarnessMaterial);
+            if (m != null) return m;
+        }
+        return d.icon;
+    }
+
+    private static String formatType(MountDef d) {
+        if ("HAPPY_GHAST".equals(d.customEntityTypeName)) return "Happy Ghast";
+        return formatType(d.entityType);
     }
 
     private static String formatType(EntityType t) {

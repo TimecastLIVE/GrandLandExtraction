@@ -1738,7 +1738,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 return true;
             }
             if (!p.hasPermission("grandlandextraction.use") && !p.hasPermission("grandlandextraction.admin")) {
-                p.sendMessage(color("&cYou don't have permission to enter the Extraction Mining World."));
+                p.sendMessage(color("&8[&6Extraction&8] &cYou must reach &eCitizen &crank to enter the Extraction Mining World! (&7/rankup&c)"));
                 return true;
             }
             if (isMiningWorld(p.getWorld()) || testSnapshots.containsKey(p.getUniqueId())) {
@@ -1800,7 +1800,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 return true;
             }
             if (!p.hasPermission("grandlandextraction.use") && !p.hasPermission("grandlandextraction.admin")) {
-                p.sendMessage(color("&cYou don't have permission to enter the Extraction Mining World."));
+                p.sendMessage(color("&8[&6Extraction&8] &cYou must reach &eCitizen &crank to enter the Extraction Mining World! (&7/rankup&c)"));
                 return true;
             }
             if (isMiningWorld(p.getWorld())) {
@@ -3116,6 +3116,11 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     }
 
     private void handlePortalRaidEntry(Player p, World activeWorld) {
+        if (!p.hasPermission("grandlandextraction.use") && !p.hasPermission("grandlandextraction.admin")) {
+            p.sendMessage(color("&8[&6Extraction&8] &cYou must reach &eCitizen &crank to enter the Extraction Mining World! (&7/rankup&c)"));
+            Bukkit.getScheduler().runTask(this, () -> p.teleport(getExitLocation()));
+            return;
+        }
         UUID leader = getPartyLeaderUuid(p.getUniqueId());
         Set<UUID> members = leader != null ? getPartyMembers(p.getUniqueId()) : Collections.emptySet();
 

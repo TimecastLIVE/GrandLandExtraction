@@ -1,9 +1,9 @@
-# GrandLandExtraction (`v1.11.6`)
+# GrandLandExtraction (`v1.11.13`)
 
 Tarkov-style **PvPvE Extraction Mining World** plugin for Paper (`1.21+` / `26.2+`, pure Java 17 / Paper API, zero NMS).
 
 ## Features
-- **True Tarkov PvPvE Stakes:** Full PvP + extreme buffed mobs across rotating raid worlds (`mining_world`, `mining_world_nether`, `mining_world_the_end`), with Item Insurance / `keepInventory` disabled and escape commands (`/home`, `/spawn`, `/warp`, `/tpa`, `/back`, `/echest`) blocked until extraction.
+- **True Tarkov PvPvE Stakes:** Full PvP + extreme buffed mobs across rotating raid worlds (`mining_world`, `mining_world_nether`, `mining_world_the_end`; Citizen+ required at Lobby Portal & `/extract enter`), with Item Insurance / `keepInventory` disabled, `[IN RAID]` PlaceholderAPI tag (`%extract_in_raid%`), `/tpa` toward active raiders blocked, on-duty admin entry warning, and escape commands (`/home`, `/spawn`, `/warp`, `/tpa`, `/back`, `/echest`) blocked until extraction.
 - **30-Minute Raid Deadline & Safe Extraction:** Follow your live BossBar/Actionbar compass to your assigned opposite-side Extraction Zones (glowing particle beacons) and hold inside for `10s` to extract safely. Fail to extract in time and you go **MIA**. Post-extraction teleport clears momentum/fire/freeze/Poison/Wither, snaps safely onto solid ground, and grants `5s` of invulnerability.
 - **Scav Runs & Party Squad Drops:**
   - **`/extract scav`:** Zero-risk solo drop with a beaten-up budget kit (`30m` cooldown; Nether/End include traversal pearls + cobblestone). Extract to keep all loot via `/extract claim`; die and your real gear stays safe.
@@ -11,7 +11,7 @@ Tarkov-style **PvPvE Extraction Mining World** plugin for Paper (`1.21+` / `26.2
 - **Raider Death Crates:** Dead raiders drop an explosion-proof `1h` Raider Death Crate (`<Player>'s Body`). Players cannot loot or break their own body, while teammates and other raiders can loot it until emptied.
 - **Loot Caches, Locked Vaults & Keys:**
   - Smart-spaced POIs (`≥300m` from extraction zones, **`≥150m` between caches and vaults**) including Watchtowers, Abandoned Raider Camps, Armored Bunkers (theme-matched barricade walls), Supply Warehouses, and Marked Ritual Ruins.
-  - Vault-adjacent barrels never spawn free keys (`allowKey = false`). Extraction Keys use real vanilla Trial Keys (Armory, Vault, Marked Room) and are tradeable on `/flea`.
+  - Vault-adjacent barrels never spawn free keys (`allowKey = false`). Extraction Keys use real vanilla Trial Keys (Armory `3` uses, Vault `3` uses, Marked Room `2` uses): unused keys sell tax-free (`0%` FiR) on `/flea`, while partially-used keys drop their FiR tag and trade on `/flea` at `5%` tax prorated by remaining uses.
   - Context-specific ambush alerts (*"heard you looting a cache!"*, *"heard you unlock the vault!"*, *"spotted your extraction signal!"*).
 - **Rotating Hostile Themes & 24h Auto-Resets:** Daily reset (default `03:00` server time, or `/extract reset`) evacuates players, regenerates the world with a new seed, spawns new zones/POIs, and rotates themes.
 - **High-Reward Mining:** Configurable `2.2x–3x` natural ore drop multipliers + rare bonus drops.
@@ -48,11 +48,11 @@ Wearing all **4 matching armor pieces** grants a passive **4-Piece Armor Bonus**
 | **✦ Sovereign of Ash** | **✦ ULTIMATE** | Netherite | Sword (*✦ Sovereign of Ash ✦*) | Fire Resistance + Resistance I + Speed I | + Strength I + Regeneration I |
 | **✦ Eclipse Warden** | **✦ ULTIMATE** | Netherite | Crossbow (*✦ Phantom Eclipse ✦*) | Resistance I + Speed II + Night Vision | + Strength I + Haste II |
 
-## 20-Mount Collectible Stable (`/mounts`)
-- Unclaimed **`✔ Found in Raid` Mount Bridles** drop in Caches, Armory Vaults & Marked Rooms (**tradeable tax-free `0%` on `/flea fir`**).
-- Right-Click a Bridle to permanently bind it into your `/mounts` Stable (`plugins/GrandLandExtraction/mounts.yml`).
-- **20 mounts** across `Uncommon`, `RARE`, `EPIC`, `LEGENDARY`, and `✦ ULTIMATE` (Warhorses with Iron → Gold → Diamond → Enchanted Diamond Horse Armor, Mules, Donkeys, Camels, Striders, underwater Skeleton Horses, rare Zombie Horses, and mythic `30 HP` steeds).
-- Built-in rarity-colored floating name tags, **Shift + Right-Click** to stow, anti-dupe inventory blocking, zero-drop death protection (`5m` recovery cooldown), and raid-world summon lock.
+## 21-Mount Collectible Stable (`/mounts`)
+- Unclaimed **`✔ Found in Raid` Mount Bridles** drop in Caches, Armory Vaults & Marked Rooms (**tradeable tax-free `0%` on `/flea fir`**; redemption is blocked while inside raid worlds so you must extract safely first!).
+- Right-Click a Bridle outside raids to permanently bind it into your `/mounts` Stable (`plugins/GrandLandExtraction/mounts.yml`).
+- **21 mounts** across `Uncommon`, `RARE`, `EPIC`, `LEGENDARY`, and `✦ ULTIMATE` (Warhorses with Iron → Gold → Diamond → Enchanted Diamond Horse Armor, Mules, Donkeys, Camels, Striders, underwater Skeleton Horses, rare Zombie Horses, mythic `30 HP` steeds, and the ultra-rare **`Riftbound Happy Ghast`** 4-seat flying mount — `0.5%` Marked Room!).
+- Built-in rarity-colored floating name tags, **Shift + Right-Click** to stow (owners can ride & stow their mounts even inside other players' GriefDefender claims!), read-only mount inventory & armor tooltips (`E` while riding), zero-drop death protection (`5m` recovery cooldown), and raid-world summon lock.
 
 ## Analytics, Raider Rankings, Artifact Codex & PlaceholderAPI
 - **`raid-stats.yml`:** Tracks PMC vs. Scav entries/extracts/deaths/MIAs per theme, container rarity drop rolls, latest `50` `LEGENDARY`/`ULTIMATE` extractions, and per-player dossiers.
@@ -76,3 +76,4 @@ Wearing all **4 matching armor pieces** grants a passive **4-Piece Armor Bonus**
 ```bash
 node build.mjs
 ```
+Produces `dist/GrandLandExtraction-1.11.13.jar`.

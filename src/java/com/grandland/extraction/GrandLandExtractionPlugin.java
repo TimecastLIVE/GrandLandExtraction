@@ -3097,7 +3097,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                     color("&7Used Extraction Key &8(Not Found in Raid)"),
                     color("&7Unlocks a " + vaultDisplayName(tier) + " &7inside Extraction Raids."),
                     color("&eUses Remaining: &f" + uses + " / " + maxUses),
-                    color("&8Used keys cannot be listed on /flea — use remaining charges in raids!")
+                    color("&8Tradeable on /flea (5% tax, not Found in Raid)")
                 ));
             }
             // Visually distinguish all 3 tiers: Armory = Trial Key, Vault = Enchanted Trial Key, Marked = Enchanted Ominous Trial Key

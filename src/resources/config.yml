@@ -17,6 +17,9 @@ world-border-radius: 1000
 # Full PvPvE (true = players can fight & loot each other; false = PvE only)
 pvp-enabled: true
 
+# Broadcast a server-wide chat announcement whenever a player safely extracts (PMC or Scav)
+announce-extractions: true
+
 # Disable Item Insurance / keepInventory inside the active extraction world (true = true Tarkov stakes!)
 disable-keep-inventory: true
 

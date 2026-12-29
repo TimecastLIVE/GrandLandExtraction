@@ -159,6 +159,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private boolean exitUseWorldSpawn;
     private double worldBorderRadius;
     private boolean pvpEnabled;
+    private boolean announceExtractions;
     private boolean disableKeepInventory;
     private boolean disableAdvancements;
     private int raidDurationSeconds;
@@ -296,6 +297,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         this.exitUseWorldSpawn = getConfig().getBoolean("exit-use-world-spawn", true);
         this.worldBorderRadius = Math.max(100.0, getConfig().getDouble("world-border-radius", 1000.0));
         this.pvpEnabled = getConfig().getBoolean("pvp-enabled", true);
+        this.announceExtractions = getConfig().getBoolean("announce-extractions", true);
         this.disableKeepInventory = getConfig().getBoolean("disable-keep-inventory", true);
         this.disableAdvancements = getConfig().getBoolean("disable-advancements", true);
         this.raidDurationSeconds = Math.max(60, getConfig().getInt("raid-duration-seconds", 900));
@@ -778,6 +780,10 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 p.sendMessage(color("&8[&6Scav Extraction&8] &aExtracted safely! Your real gear has been restored."));
             }
             p.playSound(p.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.9f, 1.0f);
+            if (announceExtractions) {
+                Bukkit.broadcastMessage(color("&8[&6Scav Extraction&8] &e" + p.getName()
+                    + " &asafely extracted from a Scav Run &7(" + getActiveThemeName() + "&7)!"));
+            }
             return;
         }
 
@@ -791,6 +797,10 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         p.sendMessage(color("&a&lEXTRACTION SUCCESSFUL! &7(" + zone.label + ")"));
         p.sendMessage(color("&fYou made it out alive with all your loot!"));
         p.sendMessage(color("&8&m-----------------------------------------------------"));
+        if (announceExtractions && snap == null) {
+            Bukkit.broadcastMessage(color("&8[&6Extraction&8] &e" + p.getName()
+                + " &asafely extracted from a raid &7(" + getActiveThemeName() + "&7)!"));
+        }
     }
 
     // -------------------- World Entry, Exit, Death & Command Lock --------------------

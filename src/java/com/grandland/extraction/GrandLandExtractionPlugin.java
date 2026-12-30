@@ -144,7 +144,11 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     // Loot Caches & Locked Vaults Config
     private boolean lootEnabled;
     private int lootCacheCount;
+    private int cacheDespawnSeconds;
+    private int cacheReplenishMinutes;
+    private double cacheReplenishMinPlayerDist;
     private int vaultCountPerTier;
+    private final List<LootedCache> lootedCaches = new ArrayList<>();
     private double cacheKeyChance;
     private double mobKeyDropChance;
     private double bossKeyDropChance;
@@ -236,6 +240,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         getLogger().info("Loaded " + RaidBlueprintRegistry.totalCount() + " fixed Found-in-Raid blueprints: " + RaidBlueprintRegistry.countByRarity());
         startSetBonusTask();
         loadSettings();
+        startCacheLifecycleTasks();
         loadState();
         loadTestSnapshots();
         loadScavLoot();
@@ -345,6 +350,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
 
         this.lootEnabled = getConfig().getBoolean("raid-loot.enabled", true);
         this.lootCacheCount = Math.max(0, getConfig().getInt("raid-loot.cache-count", 16));
+        this.cacheDespawnSeconds = Math.max(30, getConfig().getInt("raid-loot.cache-despawn-seconds", 300));
+        this.cacheReplenishMinutes = Math.max(5, getConfig().getInt("raid-loot.cache-replenish-minutes", 30));
+        this.cacheReplenishMinPlayerDist = Math.max(40.0, getConfig().getDouble("raid-loot.cache-replenish-min-player-distance", 150.0));
         this.vaultCountPerTier = Math.max(0, getConfig().getInt("raid-loot.vaults-per-tier", 2));
         this.cacheKeyChance = Math.max(0.0, getConfig().getDouble("raid-loot.cache-key-chance", 0.20));
         this.mobKeyDropChance = Math.max(0.0, getConfig().getDouble("raid-loot.mob-key-chance", 0.06));
@@ -2038,6 +2046,13 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                     if (c[0] == b.getX() && c[1] == b.getY() && c[2] == b.getZ()) {
                         activeCaches.remove(i);
                         saveState();
+                        lootedCaches.add(new LootedCache(
+                            b.getWorld().getName(),
+                            b.getX(),
+                            b.getY(),
+                            b.getZ(),
+                            System.currentTimeMillis() + (cacheDespawnSeconds * 1000L)
+                        ));
                         if (statsManager != null) {
                             statsManager.recordContainerOpen(activeThemeId, "cache");
                         }
@@ -2351,6 +2366,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private void spawnRaidLootStructures() {
         activeVaults.clear();
         activeCaches.clear();
+        lootedCaches.clear();
         if (!lootEnabled) return;
         World w = getMiningWorld();
         if (w == null) return;
@@ -2387,6 +2403,71 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 }), delayTicks);
             delayTicks += 10L;
         }
+    }
+
+    private record LootedCache(String worldName, int x, int y, int z, long despawnAtMs) {}
+
+    private void startCacheLifecycleTasks() {
+        // 1. Every 30s: clear & remove opened Loot Cache barrels once their 5m timer expires
+        Bukkit.getScheduler().runTaskTimer(this, () -> {
+            if (lootedCaches.isEmpty()) return;
+            long now = System.currentTimeMillis();
+            List<LootedCache> due = new ArrayList<>();
+            java.util.Iterator<LootedCache> it = lootedCaches.iterator();
+            while (it.hasNext()) {
+                LootedCache lc = it.next();
+                if (now >= lc.despawnAtMs()) {
+                    due.add(lc);
+                    it.remove();
+                }
+            }
+            for (LootedCache lc : due) {
+                World w = Bukkit.getWorld(lc.worldName());
+                if (w == null) continue;
+                w.getChunkAtAsync(lc.x() >> 4, lc.z() >> 4).thenAccept(chunk ->
+                    Bukkit.getScheduler().runTask(this, () -> {
+                        Block b = w.getBlockAt(lc.x(), lc.y(), lc.z());
+                        if (b.getType() != Material.BARREL) return;
+                        if (b.getState() instanceof Barrel barrel) {
+                            if (!barrel.getInventory().getViewers().isEmpty()) {
+                                // Still being looted — retry in 60s
+                                lootedCaches.add(new LootedCache(lc.worldName(), lc.x(), lc.y(), lc.z(), System.currentTimeMillis() + 60_000L));
+                                return;
+                            }
+                            barrel.getInventory().clear();
+                        }
+                        b.setType(Material.AIR, false);
+                    })
+                );
+            }
+        }, 600L, 600L);
+
+        // 2. Every cacheReplenishMinutes (default 30m): top up opened/despawned caches to lootCacheCount
+        long replenishTicks = Math.max(5, cacheReplenishMinutes) * 1200L;
+        Bukkit.getScheduler().runTaskTimer(this, () -> {
+            if (!lootEnabled || lootCacheCount <= 0) return;
+            World w = getMiningWorld();
+            if (w == null) return;
+            int missing = lootCacheCount - (activeCaches.size() + lootedCaches.size());
+            if (missing <= 0) return;
+            final double minPlayerDistSq = cacheReplenishMinPlayerDist * cacheReplenishMinPlayerDist;
+            long delayTicks = 10L;
+            for (int i = 0; i < missing; i++) {
+                Bukkit.getScheduler().runTaskLater(this, () -> {
+                    if (activeCaches.size() + lootedCaches.size() >= lootCacheCount) return;
+                    findSafeLootSpotAsync(w, 16, loc -> {
+                        if (activeCaches.size() + lootedCaches.size() >= lootCacheCount) return;
+                        for (Player p : w.getPlayers()) {
+                            if (p.getLocation().distanceSquared(loc) < minPlayerDistSq) return;
+                        }
+                        placeCacheBarrel(w, loc.getBlockX(), loc.getBlockY(), loc.getBlockZ());
+                    });
+                }, delayTicks);
+                delayTicks += 10L;
+            }
+            getLogger().info("[Extraction] Replenishing up to " + missing + " Loot Cache(s) (active="
+                + activeCaches.size() + ", despawning=" + lootedCaches.size() + ", cap=" + lootCacheCount + ").");
+        }, replenishTicks, replenishTicks);
     }
 
     private void placeCacheBarrel(World w, int x, int y, int z) {

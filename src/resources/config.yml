@@ -105,6 +105,9 @@ ore-bonus:
 raid-loot:
   enabled: true
   cache-count: 30
+  cache-despawn-seconds: 300
+  cache-replenish-minutes: 30
+  cache-replenish-min-player-distance: 150
   vaults-per-tier: 2
   cache-key-chance: 0.20
   mob-key-chance: 0.06

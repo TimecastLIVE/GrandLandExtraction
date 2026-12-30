@@ -2031,14 +2031,17 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
 
         VaultRecord v = activeVaults.get(vaultKey(b.getWorld().getName(), b.getX(), b.getY(), b.getZ()));
         if (v == null) {
-            // Check if player opened a Loot Cache barrel — 45% ambush chance!
-            if (b.getType() == Material.BARREL && hostileSpawnerEnabled) {
+            // Check if player opened a Loot Cache barrel
+            if (b.getType() == Material.BARREL) {
                 for (int i = 0; i < activeCaches.size(); i++) {
                     int[] c = activeCaches.get(i);
                     if (c[0] == b.getX() && c[1] == b.getY() && c[2] == b.getZ()) {
                         activeCaches.remove(i);
                         saveState();
-                        if (rng.nextDouble() < 0.45) {
+                        if (statsManager != null) {
+                            statsManager.recordContainerOpen(activeThemeId, "cache");
+                        }
+                        if (hostileSpawnerEnabled && rng.nextDouble() < 0.45) {
                             spawnThemeThreatNear(event.getPlayer(), true, "heard you looting a cache!");
                         }
                         break;
@@ -2065,6 +2068,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         consumeKeyUse(p, hand, v.tier);
         v.unlocked = true;
         saveState();
+        if (statsManager != null) {
+            statsManager.recordContainerOpen(activeThemeId, v.tier);
+        }
 
         if (b.getState() instanceof Chest chest) {
             fillVaultChest(chest.getInventory(), v.tier);

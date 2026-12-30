@@ -275,7 +275,7 @@ final class RaidStatsManager {
         else tt.entries++;
     }
 
-    void recordContainerRoll(String themeId, String containerTier, String rarityKey) {
+    void recordContainerOpen(String themeId, String containerTier) {
         ThemeTelemetry tt = getOrCreateTheme(themeId);
         switch (containerTier == null ? "" : containerTier) {
             case "cache" -> tt.cachesOpened++;
@@ -284,6 +284,10 @@ final class RaidStatsManager {
             case "marked" -> tt.markedOpened++;
             default -> {}
         }
+    }
+
+    void recordContainerRoll(String themeId, String containerTier, String rarityKey) {
+        ThemeTelemetry tt = getOrCreateTheme(themeId);
         if (rarityKey != null && !rarityKey.isEmpty()) {
             tt.rarityDrops.merge(rarityKey, 1, Integer::sum);
         }

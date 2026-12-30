@@ -1,5 +1,5 @@
 name: GrandLandExtraction
-version: 1.11.18
+version: 1.11.19
 main: com.grandland.extraction.GrandLandExtractionPlugin
 api-version: '1.21'
 softdepend:

@@ -87,6 +87,10 @@ hostile-spawner:
   max-nearby-hostiles: 9
   # Tense extraction ambush chance (spawns 1 guard with line-of-sight)
   extraction-ambush-chance: 0.45
+  # Throttle roaming spawns during PvP or when non-party raiders are nearby
+  pvp-pause-seconds: 30
+  enemy-proximity-distance: 80
+  enemy-proximity-chance-multiplier: 0.5
 
 # Bonus ore drop multiplier (applies to natural ores broken without Silk Touch)
 ore-bonus:

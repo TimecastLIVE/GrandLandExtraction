@@ -189,6 +189,10 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private int hostileMaxDist;
     private int hostileMaxNearby;
     private double extractionAmbushChance;
+    private int hostilePvpPauseSeconds;
+    private double hostileEnemyProximityDist;
+    private double hostileEnemyProximityMult;
+    private final Map<UUID, Long> lastPvpCombatAt = new HashMap<>();
 
     private boolean oreBonusEnabled;
     private double baseOreMultiplier;
@@ -343,6 +347,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         this.hostileMaxDist = Math.max(hostileMinDist + 4, getConfig().getInt("hostile-spawner.max-distance", 34));
         this.hostileMaxNearby = Math.max(2, getConfig().getInt("hostile-spawner.max-nearby-hostiles", 14));
         this.extractionAmbushChance = getConfig().getDouble("hostile-spawner.extraction-ambush-chance", 0.55);
+        this.hostilePvpPauseSeconds = Math.max(0, getConfig().getInt("hostile-spawner.pvp-pause-seconds", 30));
+        this.hostileEnemyProximityDist = Math.max(16.0, getConfig().getDouble("hostile-spawner.enemy-proximity-distance", 80.0));
+        this.hostileEnemyProximityMult = Math.max(0.0, Math.min(1.0, getConfig().getDouble("hostile-spawner.enemy-proximity-chance-multiplier", 0.5)));
 
         this.oreBonusEnabled = getConfig().getBoolean("ore-bonus.enabled", true);
         this.baseOreMultiplier = Math.max(1.0, getConfig().getDouble("ore-bonus.base-multiplier", 2.0));
@@ -688,9 +695,18 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             hostileTickCounter++;
             if (hostileTickCounter >= hostileIntervalSeconds) {
                 hostileTickCounter = 0;
+                long nowMs = System.currentTimeMillis();
+                long pvpPauseMs = hostilePvpPauseSeconds * 1000L;
                 for (Player p : players) {
-                    if (p.getGameMode() == GameMode.SURVIVAL && rng.nextDouble() < hostileSpawnChance) {
-                        int squadSize = 2 + rng.nextInt(2); // 2-3 mobs per hunting squad
+                    if (p.getGameMode() != GameMode.SURVIVAL) continue;
+                    // Pause roaming spawns during active PvP combat so fights aren't third-partied
+                    if (pvpPauseMs > 0 && nowMs - lastPvpCombatAt.getOrDefault(p.getUniqueId(), 0L) < pvpPauseMs) {
+                        continue;
+                    }
+                    boolean enemyNear = hasNearbyEnemyRaider(p, players, hostileEnemyProximityDist);
+                    double effectiveChance = enemyNear ? (hostileSpawnChance * hostileEnemyProximityMult) : hostileSpawnChance;
+                    if (rng.nextDouble() < effectiveChance) {
+                        int squadSize = enemyNear ? (1 + rng.nextInt(2)) : (2 + rng.nextInt(2));
                         for (int k = 0; k < squadSize; k++) {
                             spawnThemeThreatNear(p, false);
                         }
@@ -1417,7 +1433,40 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         return s;
     }
 
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onRaidPvpDamage(EntityDamageByEntityEvent event) {
+        if (!(event.getEntity() instanceof Player victim)) return;
+        if (!isMiningWorld(victim.getWorld())) return;
+        Player attacker = null;
+        if (event.getDamager() instanceof Player p) {
+            attacker = p;
+        } else if (event.getDamager() instanceof org.bukkit.entity.Projectile proj
+            && proj.getShooter() instanceof Player shooter) {
+            attacker = shooter;
+        }
+        if (attacker == null || attacker.getUniqueId().equals(victim.getUniqueId())) return;
+        if (getPartyMembers(victim.getUniqueId()).contains(attacker.getUniqueId())) return;
+        long now = System.currentTimeMillis();
+        lastPvpCombatAt.put(victim.getUniqueId(), now);
+        lastPvpCombatAt.put(attacker.getUniqueId(), now);
+    }
+
+    private boolean hasNearbyEnemyRaider(Player p, List<Player> players, double maxDist) {
+        double maxDistSq = maxDist * maxDist;
+        Set<UUID> party = getPartyMembers(p.getUniqueId());
+        for (Player other : players) {
+            if (other.getUniqueId().equals(p.getUniqueId())) continue;
+            if (other.getGameMode() != GameMode.SURVIVAL) continue;
+            if (party.contains(other.getUniqueId())) continue;
+            if (p.getLocation().distanceSquared(other.getLocation()) <= maxDistSq) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void endRaidSession(Player p) {
+        lastPvpCombatAt.remove(p.getUniqueId());
         inRaidPlayers.remove(p.getUniqueId());
         RaidSession s = sessions.remove(p.getUniqueId());
         if (s != null && s.bossBar != null) {

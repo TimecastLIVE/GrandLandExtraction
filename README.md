@@ -1,4 +1,4 @@
-# GrandLandExtraction (`v1.11.15`)
+# GrandLandExtraction (`v1.11.19`)
 
 Tarkov-style **PvPvE Extraction Mining World** plugin for Paper (`1.21+` / `26.2+`, pure Java 17 / Paper API, zero NMS).
 
@@ -10,10 +10,24 @@ Tarkov-style **PvPvE Extraction Mining World** plugin for Paper (`1.21+` / `26.2
   - **Party Squad Drops:** Step through the Lobby Portal within `60s` of your `/party` (max `5` players) to drop in together with shared extracts.
 - **Raider Death Crates:** Dead raiders drop an explosion-proof `1h` Raider Death Crate (`<Player>'s Body`). Players cannot loot or break their own body, while teammates and other raiders can loot it until emptied.
 - **Loot Caches, Locked Vaults & Keys:**
-  - Smart-spaced POIs (`≥300m` from extraction zones, **`≥150m` between caches and vaults**) including Watchtowers, Abandoned Raider Camps, Armored Bunkers (theme-matched barricade walls), Supply Warehouses, and Marked Ritual Ruins.
-  - Vault-adjacent barrels never spawn free keys (`allowKey = false`). Extraction Keys use real vanilla Trial Keys (Armory `3` uses, Vault `3` uses, Marked Room `2` uses): unused keys sell tax-free (`0%` FiR) on `/flea`, while partially-used keys drop their FiR tag and trade on `/flea` at `5%` tax prorated by remaining uses.
+  - **`2000 × 2000` sector (`1,000m` radius)** rotating daily at **`03:00`**. **`4` Extraction Zones** sit along the outer rim (`550–880m`, `≥650m` apart); players drop `≥450m` away with **`2` opposite-side** assigned extracts (`10s` channel).
+  - **`30` Loot Caches (Barrels):** Smart-spaced **`≥300m` from extraction zones** and `≥150m` from vaults (incl. Watchtowers & Abandoned Raider Camps), marked by **7-block flare columns** visible up to **`80` blocks** away. Opened barrels clear & despawn after **`5` minutes**, and missing caches **auto-replenish every `30` minutes** at fresh random spots (`≥150m` from raiders) — capped at **`30` active total**.
+  - **`6` Locked Raid Vaults:** **`2` Armory**, **`2` Vault**, and **`2` Marked Rooms** per reset, marked by **10-block flare columns** visible up to **`72` blocks** away.
+  - Vault-adjacent barrels never spawn free keys (`allowKey = false`). Extraction Keys drop from Caches (`20%`), raid mobs (`6%`), and bosses (`25%`) using real vanilla Trial Keys (Armory `3` uses, Vault `3` uses, Marked Room `2` uses): unused keys sell tax-free (`0%` FiR) on `/flea`, while partially-used keys trade at `5%` tax prorated by remaining uses.
   - Context-specific ambush alerts (*"heard you looting a cache!"*, *"heard you unlock the vault!"*, *"spotted your extraction signal!"*).
-- **Rotating Hostile Themes & 24h Auto-Resets:** Daily reset (default `03:00` server time, or `/extract reset`) evacuates players, regenerates the world with a new seed, spawns new zones/POIs, and rotates themes.
+- **Hostile Mobs, Ambushes & PvP Scaling:**
+  - Every **`50s`**, **`60%`** chance per raider to spawn a buffed theme mob **`22–36` blocks away** (max `9` nearby; natural line-of-sight aggro only — no wall-hacking).
+  - **PvP / Proximity Throttle:** Roaming spawns **pause for `30s` during PvP combat** and **drop by `50%`** (smaller squads `1–2`) whenever a non-party raider is within **`80` blocks**. Party teammates never trigger the throttle.
+  - **Ambushes stay active:** Opening a **Loot Cache** has a **`45%`** ambush chance, unlocking a **Locked Vault** always spawns a guard (**`2`** for Marked Rooms), and channeling an **Extraction Zone** has a **`45%`** guard ambush chance.
+- **Rotating Hostile Themes & 24h Auto-Resets:** Daily reset (default `03:00` server time, or `/extract reset`) evacuates players, regenerates the world with a new seed, spawns new zones/POIs, and rotates themes:
+
+| Theme | Dimension | Time & Weather | Ore / Loot Mult | Mob Buffs | Custom Mob Roster |
+| :--- | :--- | :--- | :---: | :---: | :--- |
+| **Infernal Rift (Nether)** | `mining_world_nether` | Midnight · Clear | **`2.5×`** Ores & Debris | `1.40×` HP · `1.25×` DMG | Ghast, Blaze, Wither Skeleton, Piglin Brute, Magma Cube |
+| **Deep Dark Hunt (Midnight)** | `mining_world` | Midnight · Clear | **`3.0×`** Ores | `1.45×` HP · `1.25×` DMG | Wither Skeleton, Cave Spider, Creeper, Enderman, Phantom |
+| **Breeze & Phantom Storm** | `mining_world` | Midnight · Thunder | **`2.2×`** Ores | `1.35×` HP · `1.20×` DMG | Ghast, Breeze, Phantom, Stray, Skeleton |
+| **Ravager Siege (Blood Dusk)** | `mining_world` | Dusk · Rain | **`2.2×`** Ores | `1.40×` HP · `1.25×` DMG | Ravager, Vindicator, Pillager |
+| **Void Breach (The End)** | `mining_world_the_end` | Night · Clear | **`3.0×`** Bonus Loot | `1.45×` HP · `1.25×` DMG | Shulker, Enderman, Phantom, Ghast, Breeze |
 - **High-Reward Mining:** Configurable `2.2x–3x` natural ore drop multipliers + rare bonus drops.
 
 ## `✔ Found in Raid` Fixed Blueprint Registry (`421` Artifacts)
@@ -55,7 +69,7 @@ Wearing all **4 matching armor pieces** grants a passive **4-Piece Armor Bonus**
 - Built-in rarity-colored floating name tags, **Shift + Right-Click** to stow (owners can ride & stow their mounts even inside other players' GriefDefender claims!), read-only mount inventory & armor tooltips (`E` while riding), zero-drop death protection (`5m` recovery cooldown), and raid-world summon lock.
 
 ## Analytics, Raider Rankings, Artifact Codex & PlaceholderAPI
-- **`raid-stats.yml`:** Tracks PMC vs. Scav entries/extracts/deaths/MIAs per theme, container rarity drop rolls, latest `50` `LEGENDARY`/`ULTIMATE` extractions, and per-player dossiers.
+- **`raid-stats.yml`:** Tracks PMC vs. Scav entries/extracts/deaths/MIAs per theme, actual player-opened Loot Caches & Locked Vaults (`recordContainerOpen()`), container rarity drop rolls, latest `50` `LEGENDARY`/`ULTIMATE` extractions, and per-player dossiers.
 - **Raider Rating & Titles:** `Scav` → `Stalker` → `Veteran` → `Apex Raider` → `Ghost of the Rift` (PMC extracts weighted 2× Scav).
 - **Server-Wide Broadcast:** Extracting alive with an **`✦ ULTIMATE`** artifact triggers a server-wide celebration.
 - **PlaceholderAPI (`%extract_*%`):** `%extract_rating%`, `%extract_title%`, `%extract_extractions%`, `%extract_streak%`, `%extract_best_streak%`, `%extract_kills%`, `%extract_survival%`, `%extract_codex%`, `%extract_codex_total%`.
@@ -76,4 +90,4 @@ Wearing all **4 matching armor pieces** grants a passive **4-Piece Armor Bonus**
 ```bash
 node build.mjs
 ```
-Produces `dist/GrandLandExtraction-1.11.13.jar`.
+Produces `dist/GrandLandExtraction-1.11.19.jar`.

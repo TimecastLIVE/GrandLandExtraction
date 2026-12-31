@@ -26,6 +26,9 @@ disable-keep-inventory: true
 # Disable Minecraft advancements inside any Extraction Raid world (prevents Nether/End/mob raid cheese; recipe unlocks still work)
 disable-advancements: true
 
+# Disable Elytra gliding & firework boosting inside Extraction Raid worlds (keeps Elytra safely equipped/in inventory)
+disable-elytra: true
+
 # Raid deadline (seconds) — you can extract anytime, but if time runs out you go MIA and lose everything! (1800 = 30 minutes)
 raid-duration-seconds: 1800
 

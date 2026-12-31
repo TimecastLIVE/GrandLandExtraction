@@ -44,6 +44,7 @@ import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.EntityToggleGlideEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
@@ -166,6 +167,8 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private boolean announceExtractions;
     private boolean disableKeepInventory;
     private boolean disableAdvancements;
+    private boolean disableElytra = true;
+    private final Map<UUID, Long> elytraWarnCooldown = new HashMap<>();
     private int raidDurationSeconds;
     private int extractChannelSeconds;
     private int zoneCount;
@@ -309,6 +312,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         this.announceExtractions = getConfig().getBoolean("announce-extractions", true);
         this.disableKeepInventory = getConfig().getBoolean("disable-keep-inventory", true);
         this.disableAdvancements = getConfig().getBoolean("disable-advancements", true);
+        this.disableElytra = getConfig().getBoolean("disable-elytra", true);
         this.raidDurationSeconds = Math.max(60, getConfig().getInt("raid-duration-seconds", 900));
         this.extractChannelSeconds = Math.max(3, getConfig().getInt("extract-channel-seconds", 15));
 
@@ -848,6 +852,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         boolean wasIn = isMiningWorld(event.getFrom());
 
         if (nowIn && !wasIn) {
+            if (disableElytra && p.isGliding() && !(p.hasPermission("grandlandextraction.admin") && p.getGameMode() == GameMode.CREATIVE)) {
+                p.setGliding(false);
+            }
             startRaidSession(p, true);
         } else if (!nowIn && wasIn) {
             endRaidSession(p);
@@ -861,6 +868,9 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     public void onPlayerJoin(PlayerJoinEvent event) {
         Player p = event.getPlayer();
         if (isMiningWorld(p.getWorld())) {
+            if (disableElytra && p.isGliding() && !(p.hasPermission("grandlandextraction.admin") && p.getGameMode() == GameMode.CREATIVE)) {
+                p.setGliding(false);
+            }
             startRaidSession(p, false);
         } else if (testSnapshots.containsKey(p.getUniqueId())) {
             // Safely restore any test snapshot if player disconnected/restarted outside mining_world
@@ -872,6 +882,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     public void onPlayerQuit(PlayerQuitEvent event) {
         UUID uid = event.getPlayer().getUniqueId();
         inRaidPlayers.remove(uid);
+        elytraWarnCooldown.remove(uid);
         RaidSession s = sessions.remove(uid);
         if (s != null && s.bossBar != null) {
             s.bossBar.removeAll();
@@ -1085,6 +1096,44 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         Object keyObj = event.getAdvancement().getKey();
         if (keyObj != null && String.valueOf(keyObj).startsWith("minecraft:recipes/")) return;
         event.setCancelled(true);
+    }
+
+    private void warnElytraDisabled(Player p) {
+        long now = System.currentTimeMillis();
+        Long last = elytraWarnCooldown.get(p.getUniqueId());
+        if (last == null || now - last >= 3000L) {
+            elytraWarnCooldown.put(p.getUniqueId(), now);
+            p.sendMessage(color("&8[&6Extraction&8] &cElytra gliding is disabled inside Extraction Raids! &7(Your Elytra stays safely equipped.)"));
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onEntityToggleGlide(EntityToggleGlideEvent event) {
+        if (!disableElytra || !event.isGliding()) return;
+        if (!(event.getEntity() instanceof Player p)) return;
+        if (!isMiningWorld(p.getWorld())) return;
+        if (p.hasPermission("grandlandextraction.admin") && p.getGameMode() == GameMode.CREATIVE) return;
+        event.setCancelled(true);
+        warnElytraDisabled(p);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onElytraFireworkBoost(PlayerInteractEvent event) {
+        if (!disableElytra) return;
+        Action action = event.getAction();
+        if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) return;
+        ItemStack item = event.getItem();
+        if (item == null || item.getType() != Material.FIREWORK_ROCKET) return;
+        Player p = event.getPlayer();
+        if (!isMiningWorld(p.getWorld())) return;
+        if (p.hasPermission("grandlandextraction.admin") && p.getGameMode() == GameMode.CREATIVE) return;
+        ItemStack chest = p.getInventory().getChestplate();
+        boolean wearingElytra = chest != null && chest.getType() == Material.ELYTRA;
+        if (p.isGliding() || (action == Action.RIGHT_CLICK_AIR && wearingElytra)) {
+            if (p.isGliding()) p.setGliding(false);
+            event.setCancelled(true);
+            warnElytraDisabled(p);
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)

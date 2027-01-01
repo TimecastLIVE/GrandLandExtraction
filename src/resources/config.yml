@@ -71,6 +71,45 @@ blocked-commands:
   - tp
   - teleport
   - tppos
+  - tpyes
+  - tpno
+  - tpadeny
+  - flea
+  - fm
+  - fmarket
+  - fleamarket
+  - orders
+  - buyorders
+  - order
+  - buyorder
+  - company
+  - corp
+  - co
+  - companies
+  - vendor
+  - shop
+  - sell
+  - sellgui
+  - sellhand
+  - sellall
+  - xpbottle
+  - bottlexp
+  - xpb
+  - quarry
+  - shift
+  - reserve
+  - quarryshift
+  - party
+  - p
+  - trade
+  - ptrade
+  - safetrade
+  - deal
+  - bank
+  - gbank
+  - vaultbank
+  - pshop
+  - playershop
 
 # Automatic daily world reset & theme rotation (server local time, 24h HH:mm)
 auto-reset:

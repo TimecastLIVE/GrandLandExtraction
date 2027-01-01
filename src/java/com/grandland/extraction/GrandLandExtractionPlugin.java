@@ -40,6 +40,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
@@ -56,6 +57,7 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerPortalEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
@@ -108,6 +110,21 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         Material.EMERALD_ORE, Material.DEEPSLATE_EMERALD_ORE,
         Material.ANCIENT_DEBRIS
     );
+
+    private static final Set<String> MANDATORY_BLOCKED_COMMANDS = Set.of(
+        "flea", "fm", "fmarket", "fleamarket",
+        "orders", "buyorders", "order", "buyorder",
+        "company", "corp", "co", "companies",
+        "vendor", "shop", "sell", "sellgui", "sellhand", "sellall",
+        "xpbottle", "bottlexp", "xpb",
+        "quarry", "shift", "reserve", "quarryshift",
+        "party", "p", "tpyes", "tpaccept", "tpno", "tpadeny",
+        "trade", "ptrade", "safetrade", "deal",
+        "bank", "gbank", "vaultbank", "pshop", "playershop",
+        "dback", "back", "home", "homes", "sethome", "spawn", "warp", "warps",
+        "echest", "enderchest", "ender", "workbench", "wb", "anvil"
+    );
+    private static final long PVP_COMBAT_LOG_MS = 15_000L;
 
     private final Random rng = new Random();
     private File stateFile;
@@ -215,11 +232,41 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private double overworldCenterZ = 0.0;
     private final List<Zone> activeZones = new ArrayList<>();
     private String lastResetDate = "";
+    private long lastResetAtMs = System.currentTimeMillis();
     private final Set<Integer> warningsSentToday = new HashSet<>();
 
-    // Per-Player Raid State
+    // Per-Player Raid State & Anti-Exploit Tracking
     private final Map<UUID, RaidSession> sessions = new HashMap<>();
+    private final Map<UUID, DisconnectedRaidState> disconnectedRaids = new HashMap<>();
+    private final Set<UUID> combatLoggedPlayers = new HashSet<>();
+    private final Set<UUID> allowRaidTeleport = new HashSet<>();
+    private final Map<String, Set<Long>> placedRaidBlocks = new HashMap<>();
     private int hostileTickCounter = 0;
+
+    private static long packBlockPos(int x, int y, int z) {
+        return (((long) x & 0x3FFFFFFL) << 38) | (((long) z & 0x3FFFFFFL) << 12) | ((long) y & 0xFFFL);
+    }
+
+    private void raidTeleport(Player p, Location dest) {
+        if (p == null || dest == null) return;
+        allowRaidTeleport.add(p.getUniqueId());
+        try {
+            p.teleport(dest);
+        } finally {
+            allowRaidTeleport.remove(p.getUniqueId());
+        }
+    }
+
+    private List<World> getAllMiningWorlds() {
+        List<World> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (World bw : Bukkit.getWorlds()) {
+            if (isMiningWorld(bw) && seen.add(bw.getName().toLowerCase(Locale.ROOT))) {
+                out.add(bw);
+            }
+        }
+        return out;
+    }
 
     @Override
     public void onEnable() {
@@ -330,6 +377,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 blockedCommands.add(cmd.trim().toLowerCase(Locale.ROOT));
             }
         }
+        blockedCommands.addAll(MANDATORY_BLOCKED_COMMANDS);
 
         this.autoResetEnabled = getConfig().getBoolean("auto-reset.enabled", true);
         String timeStr = getConfig().getString("auto-reset.time", "03:00").trim();
@@ -511,6 +559,24 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private void tickOneSecond() {
         World w = getMiningWorld();
         if (w == null) return;
+
+        // Evacuate any non-creative players stranded in an INACTIVE raid dimension
+        for (World mw : getAllMiningWorlds()) {
+            if (mw.equals(w)) continue;
+            for (Player stranded : new ArrayList<>(mw.getPlayers())) {
+                if (stranded.hasPermission("grandlandextraction.admin")
+                        && (stranded.getGameMode() == GameMode.CREATIVE || stranded.getGameMode() == GameMode.SPECTATOR)) {
+                    continue;
+                }
+                endRaidSession(stranded);
+                disconnectedRaids.remove(stranded.getUniqueId());
+                if (testSnapshots.containsKey(stranded.getUniqueId())) {
+                    restoreTestSnapshot(stranded, false);
+                }
+                safeExtractTeleport(stranded, getExitLocation());
+                stranded.sendMessage(color("&8[&6Extraction&8] &eThat raid dimension is currently inactive — you were safely evacuated to Spawn."));
+            }
+        }
 
         // 1. Auto-reset schedule check, expire old Death Crates & maintain locked theme time/weather
         checkAutoReset();
@@ -867,12 +933,90 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     @EventHandler(priority = EventPriority.MONITOR)
     public void onPlayerJoin(PlayerJoinEvent event) {
         Player p = event.getPlayer();
+        UUID uid = p.getUniqueId();
+
+        if (combatLoggedPlayers.remove(uid)) {
+            saveState();
+            Bukkit.getScheduler().runTaskLater(this, () -> {
+                if (!p.isOnline()) return;
+                if (testSnapshots.containsKey(uid)) {
+                    restoreTestSnapshot(p, false);
+                }
+                safeExtractTeleport(p, getExitLocation());
+                p.sendMessage(color("&8&m-----------------------------------------------------"));
+                p.sendMessage(color("&4&lCOMBAT LOGGED IN EXTRACTION (KIA)!"));
+                p.sendMessage(color("&cYou disconnected during PvP combat — your raid inventory was dropped in a Raider Crate."));
+                p.sendMessage(color("&8&m-----------------------------------------------------"));
+            }, 2L);
+            return;
+        }
+
         if (isMiningWorld(p.getWorld())) {
             if (disableElytra && p.isGliding() && !(p.hasPermission("grandlandextraction.admin") && p.getGameMode() == GameMode.CREATIVE)) {
                 p.setGliding(false);
             }
+            World activeW = getMiningWorld();
+            DisconnectedRaidState disc = disconnectedRaids.remove(uid);
+            if (disc != null) {
+                saveState();
+                long now = System.currentTimeMillis();
+                long deadlineMs = disc.enteredAtMs + (raidDurationSeconds * 1000L);
+                boolean resetHappened = disc.resetAtMs != lastResetAtMs || (activeW != null && !p.getWorld().equals(activeW));
+                if (resetHappened) {
+                    if (deadlineMs <= lastResetAtMs) {
+                        // Timer expired BEFORE the daily world reset -> Offline MIA!
+                        RaidSession expired = new RaidSession(disc.enteredAtMs);
+                        expired.allowedZones.addAll(disc.allowedZones);
+                        sessions.put(uid, expired);
+                        inRaidPlayers.add(uid);
+                        Bukkit.getScheduler().runTaskLater(this, () -> {
+                            if (p.isOnline() && isMiningWorld(p.getWorld())) triggerMiaTimeout(p);
+                        }, 5L);
+                        return;
+                    }
+                    // World reset occurred while player still had raid time remaining -> safe evacuation (prevents suffocation in new seed)
+                    Bukkit.getScheduler().runTaskLater(this, () -> {
+                        if (!p.isOnline()) return;
+                        if (testSnapshots.containsKey(uid)) restoreTestSnapshot(p, false);
+                        safeExtractTeleport(p, getExitLocation());
+                        p.sendMessage(color("&8[&6Extraction&8] &eThe Extraction World reset while you were offline — you were safely evacuated to Spawn."));
+                    }, 2L);
+                    return;
+                }
+                if (now >= deadlineMs) {
+                    RaidSession expired = new RaidSession(disc.enteredAtMs);
+                    expired.allowedZones.addAll(disc.allowedZones);
+                    sessions.put(uid, expired);
+                    inRaidPlayers.add(uid);
+                    Bukkit.getScheduler().runTaskLater(this, () -> {
+                        if (p.isOnline() && isMiningWorld(p.getWorld())) triggerMiaTimeout(p);
+                    }, 5L);
+                    return;
+                }
+                // Resume original session timer & assigned extraction zones!
+                RaidSession resumed = new RaidSession(disc.enteredAtMs);
+                resumed.allowedZones.addAll(disc.allowedZones);
+                resumed.bossBar = Bukkit.createBossBar(color("&cExtraction Raid Active"), BarColor.RED, BarStyle.SOLID);
+                resumed.bossBar.addPlayer(p);
+                sessions.put(uid, resumed);
+                inRaidPlayers.add(uid);
+                long leftSec = Math.max(1L, (deadlineMs - now) / 1000L);
+                p.sendMessage(color("&8[&6Extraction&8] &eReconnected to active raid — &c" + formatDuration(leftSec)
+                    + " &eremaining! Open extracts: &a" + String.join("&7, &a", resumed.allowedZones)));
+                return;
+            }
+            if (activeW != null && !p.getWorld().equals(activeW)
+                    && !(p.hasPermission("grandlandextraction.admin") && p.getGameMode() == GameMode.CREATIVE)) {
+                Bukkit.getScheduler().runTaskLater(this, () -> {
+                    if (!p.isOnline()) return;
+                    if (testSnapshots.containsKey(uid)) restoreTestSnapshot(p, false);
+                    safeExtractTeleport(p, getExitLocation());
+                    p.sendMessage(color("&8[&6Extraction&8] &eThat raid dimension is currently inactive — you were safely evacuated to Spawn."));
+                }, 2L);
+                return;
+            }
             startRaidSession(p, false);
-        } else if (testSnapshots.containsKey(p.getUniqueId())) {
+        } else if (testSnapshots.containsKey(uid)) {
             // Safely restore any test snapshot if player disconnected/restarted outside mining_world
             Bukkit.getScheduler().runTaskLater(this, () -> restoreTestSnapshot(p, false), 5L);
         }
@@ -880,12 +1024,55 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
 
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
-        UUID uid = event.getPlayer().getUniqueId();
+        Player p = event.getPlayer();
+        UUID uid = p.getUniqueId();
         inRaidPlayers.remove(uid);
         elytraWarnCooldown.remove(uid);
         RaidSession s = sessions.remove(uid);
         if (s != null && s.bossBar != null) {
             s.bossBar.removeAll();
+            s.bossBar = null;
+        }
+        Long lastPvp = lastPvpCombatAt.remove(uid);
+        if (isMiningWorld(p.getWorld())
+                && !(p.hasPermission("grandlandextraction.admin") && p.getGameMode() == GameMode.CREATIVE)) {
+            long now = System.currentTimeMillis();
+            if (lastPvp != null && (now - lastPvp) <= PVP_COMBAT_LOG_MS) {
+                // Combat-Log KIA: drop loot into Raider Death Crate immediately!
+                TestSnapshot snap = testSnapshots.get(uid);
+                if (snap != null && !snap.isScav) {
+                    p.getInventory().clear();
+                    p.getInventory().setArmorContents(new ItemStack[4]);
+                    p.getInventory().setItemInOffHand(null);
+                    p.setLevel(0);
+                    p.setExp(0f);
+                } else {
+                    List<ItemStack> crateItems = collectAllPlayerItems(p);
+                    p.getInventory().clear();
+                    p.getInventory().setArmorContents(new ItemStack[4]);
+                    p.getInventory().setItemInOffHand(null);
+                    p.setLevel(0);
+                    p.setExp(0f);
+                    spawnDeathCrateFromDrops(p, crateItems);
+                    boolean isScav = (snap != null && snap.isScav);
+                    if (isScav) {
+                        scavCooldownUntil.put(uid, now + (scavCooldownSeconds * 1000L));
+                    }
+                    if (statsManager != null) {
+                        statsManager.recordDeath(p, null, isScav, false, activeThemeId);
+                    }
+                    Bukkit.broadcastMessage(color("&8[&6Extraction&8] &e" + p.getName()
+                        + " &ccombat-logged during PvP and went KIA — their loot is in a Raider Crate!"));
+                }
+                disconnectedRaids.remove(uid);
+                combatLoggedPlayers.add(uid);
+                saveState();
+                return;
+            }
+            if (s != null) {
+                disconnectedRaids.put(uid, new DisconnectedRaidState(s.enteredAtMs, lastResetAtMs, s.allowedZones));
+                saveState();
+            }
         }
     }
 
@@ -955,6 +1142,46 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         if (p.hasPermission("grandlandextraction.admin") && p.getGameMode() == GameMode.CREATIVE) return;
         event.setCancelled(true);
         p.sendMessage(color("&8[&6Extraction&8] &cPortals are disabled inside the Extraction Mining World! Use an &eExtraction Zone &cto escape."));
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onRaidCrossWorldTeleport(PlayerTeleportEvent event) {
+        Location from = event.getFrom();
+        Location to = event.getTo();
+        if (from == null || to == null || from.getWorld() == null || to.getWorld() == null) return;
+        if (from.getWorld().equals(to.getWorld())) return;
+
+        Player p = event.getPlayer();
+        if (allowRaidTeleport.contains(p.getUniqueId())) return;
+        if (p.hasPermission("grandlandextraction.admin")
+                && (p.getGameMode() == GameMode.CREATIVE || p.getGameMode() == GameMode.SPECTATOR)) {
+            return;
+        }
+
+        boolean fromRaid = isMiningWorld(from.getWorld());
+        boolean toRaid = isMiningWorld(to.getWorld());
+        if (fromRaid && !toRaid) {
+            event.setCancelled(true);
+            p.sendMessage(color("&8[&6Extraction&8] &cExternal teleports out of Extraction Raids are blocked! Reach an &eExtraction Zone &cto extract."));
+        } else if (!fromRaid && toRaid) {
+            // Allow Lobby Portal entry into worldName; block /tpa, /home, /back, etc. into raid worlds
+            String fromName = from.getWorld().getName();
+            if (fromName.equalsIgnoreCase("lobby") && to.getWorld().getName().equalsIgnoreCase(worldName)) {
+                return;
+            }
+            event.setCancelled(true);
+            p.sendMessage(color("&8[&6Extraction&8] &cYou can only enter Extraction via &e/extract enter&c, &e/extract scav&c, or the &bLobby Portal&c!"));
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onRaidOrePlace(BlockPlaceEvent event) {
+        Block b = event.getBlock();
+        if (!isMiningWorld(b.getWorld())) return;
+        if (!NATURAL_ORES.contains(b.getType())) return;
+        placedRaidBlocks
+            .computeIfAbsent(b.getWorld().getName().toLowerCase(Locale.ROOT), k -> new HashSet<>())
+            .add(packBlockPos(b.getX(), b.getY(), b.getZ()));
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
@@ -1143,6 +1370,11 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         if (!isMiningWorld(b.getWorld())) return;
         if (!NATURAL_ORES.contains(b.getType())) return;
 
+        Set<Long> placed = placedRaidBlocks.get(b.getWorld().getName().toLowerCase(Locale.ROOT));
+        if (placed != null && placed.remove(packBlockPos(b.getX(), b.getY(), b.getZ()))) {
+            return; // Player-placed ore/debris block — never award bonus or rare drops!
+        }
+
         Player p = event.getPlayer();
         if (p.getGameMode() != GameMode.SURVIVAL) return;
 
@@ -1313,15 +1545,20 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             }
         }
 
-        World w = getMiningWorld();
         Location exit = getExitLocation();
-        if (w != null) {
-            for (Player p : new ArrayList<>(w.getPlayers())) {
+        for (World mw : getAllMiningWorlds()) {
+            for (Player p : new ArrayList<>(mw.getPlayers())) {
                 endRaidSession(p);
-                p.teleport(exit);
+                disconnectedRaids.remove(p.getUniqueId());
+                if (testSnapshots.containsKey(p.getUniqueId())) {
+                    restoreTestSnapshot(p, false);
+                }
+                safeExtractTeleport(p, exit);
                 p.sendMessage(color("&8[&6Extraction&8] &eThe Mining World is resetting! You have been safely evacuated."));
             }
         }
+        placedRaidBlocks.clear();
+        this.lastResetAtMs = System.currentTimeMillis();
 
         if (resolvedThemeId != null) {
             this.activeThemeId = resolvedThemeId;
@@ -1517,6 +1754,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private void endRaidSession(Player p) {
         lastPvpCombatAt.remove(p.getUniqueId());
         inRaidPlayers.remove(p.getUniqueId());
+        disconnectedRaids.remove(p.getUniqueId());
         RaidSession s = sessions.remove(p.getUniqueId());
         if (s != null && s.bossBar != null) {
             s.bossBar.removeAll();
@@ -1723,7 +1961,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         p.removePotionEffect(org.bukkit.potion.PotionEffectType.POISON);
         p.removePotionEffect(org.bukkit.potion.PotionEffectType.WITHER);
         p.setNoDamageTicks(100); // 5 seconds of post-extraction spawn protection
-        p.teleport(exit);
+        raidTeleport(p, exit);
         Bukkit.getScheduler().runTaskLater(this, () -> {
             if (p.isOnline()) {
                 p.setFallDistance(0.0f);
@@ -2015,7 +2253,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             findSafeRandomEntryAsync(w, true, 6, drop -> {
                 if (p.isOnline()) {
                     startRaidSession(p, true, drop);
-                    p.teleport(drop);
+                    raidTeleport(p, drop);
                 }
             });
             return true;
@@ -3409,7 +3647,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
     private void handlePortalRaidEntry(Player p, World activeWorld) {
         if (!p.hasPermission("grandlandextraction.use") && !p.hasPermission("grandlandextraction.admin")) {
             p.sendMessage(color("&8[&6Extraction&8] &cYou must reach &eCitizen &crank to enter the Extraction Mining World! (&7/rankup&c)"));
-            Bukkit.getScheduler().runTask(this, () -> p.teleport(getExitLocation()));
+            Bukkit.getScheduler().runTask(this, () -> raidTeleport(p, getExitLocation()));
             return;
         }
         UUID leader = getPartyLeaderUuid(p.getUniqueId());
@@ -3425,7 +3663,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 // Count how many party members are already in this raid drop
                 if (!existing.membersEntered.contains(p.getUniqueId()) && existing.membersEntered.size() >= maxPartyRaidPlayers) {
                     p.sendMessage(color("&8[&6Extraction&8] &cParty raid is full (&e" + maxPartyRaidPlayers + "/" + maxPartyRaidPlayers + "&c max players per party)!"));
-                    p.teleport(getExitLocation());
+                    raidTeleport(p, getExitLocation());
                     return;
                 }
                 existing.membersEntered.add(p.getUniqueId());
@@ -3435,7 +3673,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                     RaidSession s = startRaidSession(p, true, squadSpawn);
                     s.allowedZones.clear();
                     s.allowedZones.addAll(existing.assignedZones);
-                    p.teleport(squadSpawn);
+                    raidTeleport(p, squadSpawn);
                     p.sendMessage(color("&8[&6Squad Drop&8] &aSpawned with your Party (&e" + existing.membersEntered.size() + "/" + maxPartyRaidPlayers + "&a)!"));
                 });
                 return;
@@ -3447,7 +3685,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                 if (!pending.contains(p.getUniqueId())) {
                     if (pending.size() >= maxPartyRaidPlayers) {
                         p.sendMessage(color("&8[&6Extraction&8] &cParty raid is full (&e" + maxPartyRaidPlayers + "/" + maxPartyRaidPlayers + "&c max players per party)!"));
-                        p.teleport(getExitLocation());
+                        raidTeleport(p, getExitLocation());
                         return;
                     }
                     pending.add(p.getUniqueId());
@@ -3488,7 +3726,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
                         s.allowedZones.addAll(sharedZones);
                     }
                     drop.membersEntered.add(memberId);
-                    mp.teleport(squadLoc);
+                    raidTeleport(mp, squadLoc);
                 }
 
                 if (drop != null) {
@@ -3517,7 +3755,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         findSafeRandomEntryAsync(activeWorld, true, 6, smartDrop -> {
             if (!p.isOnline()) return;
             startRaidSession(p, true, smartDrop);
-            p.teleport(smartDrop);
+            raidTeleport(p, smartDrop);
         });
     }
 
@@ -3607,7 +3845,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         findSafeRandomEntryAsync(miningWorld, true, 6, drop -> {
             if (p.isOnline()) {
                 startRaidSession(p, true, drop);
-                p.teleport(drop);
+                raidTeleport(p, drop);
             }
         });
     }
@@ -3740,7 +3978,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         findSafeRandomEntryAsync(miningWorld, true, 6, drop -> {
             if (p.isOnline()) {
                 startRaidSession(p, true, drop);
-                p.teleport(drop);
+                raidTeleport(p, drop);
             }
         });
     }
@@ -3758,7 +3996,7 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         p.setExp(snap.exp);
         if (snap.gameMode != null) p.setGameMode(snap.gameMode);
         if (teleportBack && snap.returnLoc != null && snap.returnLoc.getWorld() != null) {
-            p.teleport(snap.returnLoc);
+            raidTeleport(p, snap.returnLoc);
         }
         if (snap.isScav) {
             p.sendMessage(color("&8[&6Scav Raid&8] &aYour original inventory, armor & XP have been restored!"));
@@ -3833,8 +4071,30 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
             this.activeThemeId = savedTheme;
         }
         this.lastResetDate = yml.getString("last-reset-date", "");
+        this.lastResetAtMs = yml.getLong("last-reset-at-ms", System.currentTimeMillis());
         this.overworldCenterX = yml.getDouble("overworld-center-x", 0.0);
         this.overworldCenterZ = yml.getDouble("overworld-center-z", 0.0);
+        combatLoggedPlayers.clear();
+        for (String u : yml.getStringList("combat-logged")) {
+            try { combatLoggedPlayers.add(UUID.fromString(u)); } catch (Exception ignored) {}
+        }
+        disconnectedRaids.clear();
+        ConfigurationSection dSec = yml.getConfigurationSection("disconnected-raids");
+        if (dSec != null) {
+            for (String key : dSec.getKeys(false)) {
+                ConfigurationSection c = dSec.getConfigurationSection(key);
+                if (c == null) continue;
+                try {
+                    UUID uid = UUID.fromString(key);
+                    Set<String> az = new HashSet<>(c.getStringList("allowed-zones"));
+                    disconnectedRaids.put(uid, new DisconnectedRaidState(
+                        c.getLong("entered-at-ms", System.currentTimeMillis()),
+                        c.getLong("reset-at-ms", lastResetAtMs),
+                        az
+                    ));
+                } catch (Exception ignored) {}
+            }
+        }
         activeZones.clear();
         ConfigurationSection zSec = yml.getConfigurationSection("zones");
         if (zSec != null) {
@@ -3882,8 +4142,18 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
         YamlConfiguration yml = new YamlConfiguration();
         yml.set("active-theme", activeThemeId);
         yml.set("last-reset-date", lastResetDate);
+        yml.set("last-reset-at-ms", lastResetAtMs);
         yml.set("overworld-center-x", overworldCenterX);
         yml.set("overworld-center-z", overworldCenterZ);
+        List<String> clList = new ArrayList<>();
+        for (UUID uid : combatLoggedPlayers) clList.add(uid.toString());
+        yml.set("combat-logged", clList);
+        for (Map.Entry<UUID, DisconnectedRaidState> e : disconnectedRaids.entrySet()) {
+            String base = "disconnected-raids." + e.getKey() + ".";
+            yml.set(base + "entered-at-ms", e.getValue().enteredAtMs);
+            yml.set(base + "reset-at-ms", e.getValue().resetAtMs);
+            yml.set(base + "allowed-zones", new ArrayList<>(e.getValue().allowedZones));
+        }
         for (int i = 0; i < activeZones.size(); i++) {
             Zone z = activeZones.get(i);
             String base = "zones.z" + i + ".";
@@ -4049,6 +4319,18 @@ public final class GrandLandExtractionPlugin extends JavaPlugin implements Liste
 
         boolean isZoneAllowed(Zone z) {
             return allowedZones.isEmpty() || allowedZones.contains(z.label);
+        }
+    }
+
+    private static final class DisconnectedRaidState {
+        final long enteredAtMs;
+        final long resetAtMs;
+        final Set<String> allowedZones;
+
+        DisconnectedRaidState(long enteredAtMs, long resetAtMs, Set<String> allowedZones) {
+            this.enteredAtMs = enteredAtMs;
+            this.resetAtMs = resetAtMs;
+            this.allowedZones = new HashSet<>(allowedZones);
         }
     }
 }
